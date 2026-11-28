@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.4-beta
+
+Layout polish on the sidebar page.
+
+- Cards no longer leave empty holes beside short cards: every card takes the full width and flows its rows in columns, and rows line up across the columns.
+- Row separators run unbroken to the card edge. A segmented control never wraps onto two lines; a long list of choices (screen saver, Bluetooth transmitter) is a dropdown.
+- Stereo, mono and Dolby are one card; Sonos is a row in Power; the speaker virtualizer is a row in Speaker layout.
+- Wide settings (power-on volume, zone limits) take a full row.
+- On a phone the chosen sub-tab scrolls into view.
+
 ## 0.1.3-beta
 
 The sidebar page is rebuilt as a settings app.

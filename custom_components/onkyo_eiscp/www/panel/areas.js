@@ -33,8 +33,8 @@ const G = (title, rows, opts) => {
 };
 const two = (html) => html.replace('<section class="grp ', '<section class="grp two ');
 const cols = (...groups) => {
-  const html = groups.filter(Boolean).join("");
-  return html ? `<div class="g2">${html}</div>` : "";
+  // Every card takes the whole width and flows its rows in columns, so no card leaves a hole beside it.
+  return groups.filter(Boolean).map(two).join("");
 };
 const ro = (label, helpId, value, sub) => (value === undefined || value === "" ? "" : row(label, helpId, esc(value), { cls: "ro", sub }));
 
@@ -47,9 +47,12 @@ function bitRow(c, label, helpId, code, key, field, extra = {}) {
   const at = `${bind(code, key, field)} data-on="001" data-off="000"`;
   return row(label, helpId, sw(at, value === "001", { disabled: dis(c, code, field), name: label }), extra);
 }
+/** Choices that would not fit one line beside their label go in a dropdown. */
+const tooWide = (options) => options.reduce((sum, [, text]) => sum + String(text).length + 3, 0) > 30;
 function segRow(c, label, helpId, code, key, field, options, extra = {}) {
   const value = c.ci.val(code, key, field);
   if (value === undefined) return "";
+  if (tooWide(options)) return selRow(c, label, helpId, code, key, field, options, extra);
   return row(label, helpId, seg(bind(code, key, field), options, value, { disabled: dis(c, code, field) }), { cls: "wrap", ...extra });
 }
 function selRow(c, label, helpId, code, key, field, options, extra = {}) {
@@ -162,7 +165,7 @@ function volumeGroup(c) {
         `${seg(bind("VLC", {}, "PV"), [["LST", "Last used"], [isNumber(startAt) && !last ? startAt : String(Math.min(124, top)).padStart(3, "0"), "Fixed"]], last ? "LST" : pv, { disabled: dis(c, "VLC", "PV") })}${
           last ? "" : stepper(stepAt("VLC", {}, "PV", { min: 0, max: top }), volText(c, Number(pv)), { disabled: dis(c, "VLC", "PV"), name: "Power-on volume" })
         }`,
-        { cls: "wrap", sub: over ? "Above the Home Assistant limit" : "" },
+        { cls: last ? "wrap" : "wide", sub: over ? "Above the Home Assistant limit" : "" },
       ),
     );
   }
@@ -227,11 +230,12 @@ function equalizerTab(c) {
 function audioFormats(c) {
   const { ci } = c;
   const groups = [
-    G("Stereo and mono", [
+    G("Stereo, mono and Dolby", [
       selRow(c, "Stereo assign", "sa", "AKC", ci.first("AKC")?.key ?? {}, "SA", OPTS.stereo),
       segRow(c, "Mono input channel", "mono_in", "MMC", {}, "MI", OPTS.mono),
+      bitRow(c, "Loudness management", "lm", "DLC", {}, "LM"),
+      c.hasCenter() ? bitRow(c, "Center spread", "cs", "DLC", {}, "CS") : "",
     ]),
-    G("Dolby", [bitRow(c, "Loudness management", "lm", "DLC", {}, "LM"), c.hasCenter() ? bitRow(c, "Center spread", "cs", "DLC", {}, "CS") : ""]),
     G("DTS and IMAX", [
       bitRow(c, "DTS auto surround", "dtsas", "DTC", {}, "AS"),
       ci.val("DTC", {}, "DC") !== undefined ? ro("Dialog control", "dtsdc", `${signed(parseSigned(ci.val("DTC", {}, "DC")), 0)} dB`) : "",
@@ -337,10 +341,8 @@ function layoutTab(c) {
     rows.push(ro("Bi-amp", null, cfc.BA === undefined ? "" : cfc.BA === "000" ? "No" : "Yes"));
     rows.push(ro("Impedance", "imp", impedanceText(cfc.IM)));
   }
-  return cols(
-    cfc ? grp("Speaker layout", wrapRows(rows), { helpId: "layout", sub: "Set on the receiver" }) : "",
-    G("Speaker options", [bitRow(c, "Speaker virtualizer", "svc", "SVC", {}, "SV")]),
-  );
+  const virtualizer = bitRow(c, "Speaker virtualizer", "svc", "SVC", {}, "SV");
+  return two(G("Speaker layout", [...rows, virtualizer], { helpId: "layout", sub: "The layout is set on the receiver" }));
 }
 
 // ---------------------------------------------------------------- inputs area
@@ -529,7 +531,7 @@ function zoneGroup(c, n) {
           `<span class="vstack">${seg(bind("MZC", key, "MV"), [["OFF", "No limit"], [limited ? mv : String(top).padStart(3, "0"), "Limit"]], limited ? mv : "OFF", { disabled: dis(c, "MZC", "MV") })}${
             limited ? range(`${bind("MZC", key, "MV")} data-enc="pad3" data-fmt="zone${n}"`, Number(mv), 1, top, 1, volText(c, Number(mv), { zone }), { disabled: dis(c, "MZC", "MV"), name: "Maximum volume" }) : ""
           }</span>`,
-          { cls: "wide" },
+          { cls: limited ? "wide" : "wrap" },
         ),
     pv === undefined
       ? ""
@@ -539,7 +541,7 @@ function zoneGroup(c, n) {
           `${seg(bind("MZC", key, "PV"), [["LST", "Last used"], [fixed ? pv : "030", "Fixed"]], fixed ? pv : "LST", { disabled: dis(c, "MZC", "PV") })}${
             fixed ? stepper(stepAt("MZC", key, "PV", { min: 0, max: top }), volText(c, Number(pv), { zone }), { disabled: dis(c, "MZC", "PV"), name: "Power-on volume" }) : ""
           }`,
-          { cls: "wrap" },
+          { cls: fixed ? "wide" : "wrap" },
         ),
   ];
   return G(`Zone ${n}`, rows, { sub: rec.fields.ZO === "000" ? "Fixed output: volume set on the zone amplifier" : "" });
@@ -561,15 +563,17 @@ function zoneOptions(c) {
 // ---------------------------------------------------------------- system
 
 function powerTab(c) {
-  const apc = G("Power", [
-    bitRow(c, "Auto standby", "ap", "APC", {}, "AP"),
-    bitRow(c, "Auto standby with standby through", "aph", "APC", {}, "HT"),
-    bitRow(c, "USB power in standby", "usb", "APC", {}, "PO"),
-    bitRow(c, "Bluetooth wake-up", "wu", "APC", {}, "WU"),
-    c.ci.val("APC", {}, "NS") !== undefined ? ro("Network standby", "ns", c.ci.val("APC", {}, "NS") === "001" ? "On" : "Off", "Needed by Home Assistant") : "",
-  ]);
-  const sonos = c.ci.has("WSC") && c.ci.records("WSC").length ? G("Works with Sonos", [1, 2, 3].map((n) => ro(`Sonos ${n}`, n === 1 ? "sonos" : null, "Not linked"))) : "";
-  return cols(apc, sonos);
+  const sonos = c.ci.has("WSC") && c.ci.records("WSC").length ? ro("Works with Sonos", "sonos", "Not linked") : "";
+  return two(
+    G("Power", [
+      bitRow(c, "Auto standby", "ap", "APC", {}, "AP"),
+      bitRow(c, "Auto standby with standby through", "aph", "APC", {}, "HT"),
+      bitRow(c, "USB power in standby", "usb", "APC", {}, "PO"),
+      bitRow(c, "Bluetooth wake-up", "wu", "APC", {}, "WU"),
+      c.ci.val("APC", {}, "NS") !== undefined ? ro("Network standby", "ns", c.ci.val("APC", {}, "NS") === "001" ? "On" : "Off", "Needed by Home Assistant") : "",
+      sonos,
+    ]),
+  );
 }
 function bluetoothTab(c) {
   const tx = c.ci.val("BTC", {}, "BT");

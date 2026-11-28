@@ -260,7 +260,7 @@ describe("sound", () => {
       await go(page, "sound", "formats");
       await settled(page);
       const titles = await titlesOf(page);
-      assert.deepEqual(titles, ["Stereo and mono", "Dolby", "DTS and IMAX", "THX"]);
+      assert.deepEqual(titles, ["Stereo, mono and Dolby", "DTS and IMAX", "THX"]);
       await row(page, "DTS auto surround").locator("[role=switch]").click();
       await page.waitForFunction(() => window.hass.ciWrites.length === 1);
       assert.deepEqual((await ciWrites(page))[0], { code: "DTC", key: {}, changes: { AS: "000" } });
@@ -329,7 +329,8 @@ describe("speakers", () => {
       await row(page, "Speaker channels").waitFor();
       assert.match(await row(page, "Speaker channels").innerText(), /6\.1/);
       assert.match(await row(page, "Impedance").innerText(), /6 ohms or more/);
-      assert.equal(await page.locator(`${P} .grp`, { hasText: "Speaker layout" }).locator("[role=switch], select, input").count(), 0);
+      // Only the speaker virtualizer can be changed; the layout rows are plain text.
+      assert.equal(await page.locator(`${P} .grp`, { hasText: "Speaker layout" }).locator("[role=switch], select, input").count(), 1);
     }));
 });
 
@@ -498,6 +499,36 @@ describe("video, zones and system", () => {
       await row(page, "Upscaling").locator("button", { hasText: "Auto" }).click();
       await page.waitForFunction(() => window.toasts.length === 1);
       await page.waitForFunction(() => [...document.querySelector("onkyo-panel").shadowRoot.querySelectorAll(".row")].some((r) => r.textContent.startsWith("Upscaling") && r.querySelector("[aria-pressed=true]")?.textContent === "Off"));
+    }));
+});
+
+describe("card grids", () => {
+  test("TV out: rows line up in columns and no segmented control wraps", () =>
+    using({}, async (page) => {
+      await go(page, "video", "tv");
+      await row(page, "Screen saver").waitFor();
+      assert.equal(await row(page, "Screen saver").locator("select").count(), 1, "four long choices are a dropdown");
+      const heights = await page.locator(`${P} .grp.two .gb > .row`).evaluateAll((rows) => rows.map((r) => Math.round(r.getBoundingClientRect().height)));
+      assert.ok(Math.max(...heights) - Math.min(...heights) <= 6, `row heights ${heights}`);
+    }));
+
+  test("cards stack full width, so nothing leaves a hole, and separators stay inside the card", () =>
+    using({}, async (page) => {
+      await go(page, "sound", "formats");
+      await settled(page);
+      const result = await page.evaluate(() => {
+        const root = document.querySelector("onkyo-panel").shadowRoot;
+        const cards = [...root.querySelectorAll(".grp.two")].map((c) => c.getBoundingClientRect());
+        const out = [...root.querySelectorAll(".grp.two")].flatMap((card) => {
+          const box = card.getBoundingClientRect();
+          return [...card.querySelectorAll(".gb > .row")].filter((r) => { const b = r.getBoundingClientRect(); return b.left < box.left || b.right > box.right + 0.5; }).length;
+        });
+        return { lefts: cards.map((c) => Math.round(c.left)), widths: cards.map((c) => Math.round(c.width)), outside: out.reduce((a, b) => a + b, 0) };
+      });
+      assert.equal(result.lefts.length, 3);
+      assert.equal(new Set(result.lefts).size, 1, "one column of cards");
+      assert.equal(new Set(result.widths).size, 1);
+      assert.equal(result.outside, 0);
     }));
 });
 

@@ -19,7 +19,8 @@ await mkdir(out, { recursive: true });
 
 const RECEIVERS = quick ? [["full", { model: "rz50" }]] : [["full", { model: "rz50" }], ["nothx", { model: "nr6100" }], ["noci", { model: "small" }]];
 const POWERS = quick ? ["on"] : ["on", "standby"];
-const WIDTHS = [[1280, 860, "desktop"], [390, 844, "phone"]];
+const PHONE_ONLY_ONE_NAV = true;
+const WIDTHS = [[1280, 860, "desktop"], [1024, 800, "mid"], [390, 844, "phone"]];
 const NAVS = ["tabs", "rail"];
 
 const server = await startServer();
@@ -55,7 +56,9 @@ const measure = (page, width) =>
       .filter((el) => el.getClientRects().length && !el.closest(keep))
       .filter((row) => [...row.children].some((child) => child.getBoundingClientRect().right > row.getBoundingClientRect().right + 1))
       .map((el) => el.innerText.split("\n")[0]);
-    return { hostScroll: host.scrollWidth, hostWidth: host.clientWidth, docScroll: document.documentElement.scrollWidth, clipped, spill };
+    // A segmented control that wraps onto a second line makes its row taller than its neighbours.
+    const wrapped = [...root.querySelectorAll(".seg")].filter((el) => el.getClientRects().length && el.getBoundingClientRect().height > 46).map((el) => el.innerText.replace(/\n/g, "/"));
+    return { wrapped, hostScroll: host.scrollWidth, hostWidth: host.clientWidth, docScroll: document.documentElement.scrollWidth, clipped, spill };
   }, width);
 
 let views = 0;
@@ -78,7 +81,7 @@ for (const [name, options] of RECEIVERS) {
             const file = `${name}-${power}-${size}-${nav}-${area}${tab ? `-${tab}` : ""}.png`;
             await page.screenshot({ path: path.join(out, file), fullPage: false });
             const m = await measure(page, width);
-            const over = m.hostScroll > m.hostWidth + 1 || m.docScroll > width + 1 || m.clipped.length > 0 || m.spill.length > 0;
+            const over = m.hostScroll > m.hostWidth + 1 || m.docScroll > width + 1 || m.clipped.length > 0 || m.spill.length > 0 || m.wrapped.length > 0;
             check[file] = { ...m, overflow: over, errors: errors.splice(0) };
             views += 1;
           }

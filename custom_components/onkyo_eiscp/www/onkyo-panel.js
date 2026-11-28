@@ -370,6 +370,10 @@ class OnkyoPanel extends HTMLElement {
       this._chipNext = false;
       root.querySelector('.rail [aria-current="true"]')?.scrollIntoView({ inline: "center", block: "nearest" });
     }
+    // A phone keeps the chosen sub-tab in view, as it does the area chip.
+    const subTabRow = root.querySelector(".utabs");
+    const picked = subTabRow?.querySelector('[aria-selected="true"]');
+    if (this._phone && subTabRow && picked) subTabRow.scrollLeft = Math.max(0, picked.offsetLeft + picked.offsetWidth - subTabRow.clientWidth);
     this._restoreFocus(focus);
   }
 
