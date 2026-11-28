@@ -23,6 +23,16 @@ const MODEL_RZ50 = {
   ],
   modes: ["82", "84", "85", "8B", "8C", "89", "8A", "08", "09", "0A", "0B", "03", "05", "06", "0E", "0C", "13", "0D", "11", "01", "00", "0F", "80", "40"],
 };
+// A mid-range model: setup settings answer, but no Dirac Live, no THX and one extra zone.
+const MODEL_NR6100 = {
+  label: "Onkyo TX-NR6100",
+  dirac: null,
+  zones: ["main", "zone2"],
+  volumeMax: 164,
+  dbStep: 0.5,
+  inputs: [["10", "BD/DVD"], ["01", "CBL/SAT"], ["02", "GAME"], ["11", "STRM BOX"], ["05", "PC"], ["03", "AUX"], ["23", "CD"], ["22", "PHONO"], ["24", "TUNER"], ["2B", "NET"], ["2E", "BLUETOOTH"], ["12", "TV"]],
+  modes: ["00", "01", "11", "0C", "0F", "13", "80", "82", "40", "08", "09", "0A", "0B", "0D", "03", "05", "06", "0E"],
+};
 const MODEL_SMALL = {
   label: "Onkyo TX-SR494",
   dirac: null,
@@ -72,7 +82,7 @@ const mkState = (entity_id, state, attributes = {}) => ({ entity_id, state, attr
  * receiver for the panel's picker).
  */
 export function makeHass({ model = "rz50", power = "on", signal = "atmos", admin = true, otherReceiver = false, ciSilent = false } = {}) {
-  const spec = model === "small" ? MODEL_SMALL : MODEL_RZ50;
+  const spec = model === "small" ? MODEL_SMALL : model === "nr6100" ? MODEL_NR6100 : MODEL_RZ50;
   const rx = {
     spec,
     power: power === "unavailable" ? "off" : power,
@@ -92,22 +102,25 @@ export function makeHass({ model = "rz50", power = "on", signal = "atmos", admin
     keys: [],
     // Zone 2 powers on with a fixed output level (no volume); zone 3 refuses power on (TX-RZ50).
     zones: { zone2: { power: "off", source: "80", raw: 40, muted: false, volume: false }, zone3: { power: "off", source: "10", raw: 30, muted: false, volume: false, refuses: true } },
+    options: { max_volume: null, restore_volume: true },
   };
   const calls = [];
   const wsCalls = [];
+  const wsOptions = [];
   const toasts = [];
 
   const reg = (entity_id, translation_key, device_id = DEVICE_ID) => ({ entity_id, device_id, platform: "onkyo_eiscp", translation_key });
   const hass = {
     calls,
     wsCalls,
+    wsOptions,
     toasts,
     rx,
     user: { is_admin: admin, name: "Test" },
     entities: {},
     devices: {
-      [DEVICE_ID]: { id: DEVICE_ID, name: spec.label, name_by_user: null },
-      ...(otherReceiver ? { [OTHER_DEVICE_ID]: { id: OTHER_DEVICE_ID, name: "Onkyo TX-SR494", name_by_user: null } } : {}),
+      [DEVICE_ID]: { id: DEVICE_ID, name: spec.label, name_by_user: null, manufacturer: "Onkyo", model: spec.label.replace("Onkyo ", ""), sw_version: "R145-1119-1284" },
+      ...(otherReceiver ? { [OTHER_DEVICE_ID]: { id: OTHER_DEVICE_ID, name: "Onkyo TX-SR494", name_by_user: null, manufacturer: "Onkyo", model: "TX-SR494" } } : {}),
     },
     states: {},
     failNext: null,
@@ -163,7 +176,7 @@ export function makeHass({ model = "rz50", power = "on", signal = "atmos", admin
     const on = rx.power === "on";
     const states = hass.states;
     const unavailable = !rx.available;
-    const level = rx.raw / spec.volumeMax;
+    const level = rx.raw / Math.min(spec.volumeMax, rx.options.max_volume ?? spec.volumeMax);
     const attrs = unavailable ? {} : {
       friendly_name: spec.label,
       ...(on ? {
@@ -239,9 +252,15 @@ export function makeHass({ model = "rz50", power = "on", signal = "atmos", admin
     entry_id: "entry1",
     device_id: DEVICE_ID,
     model: spec.label.replace("Onkyo ", ""),
-    version: "0.1.2-beta",
+    version: "0.1.3-beta",
     zones: spec.zones,
-    volume_max: spec.volumeMax,
+    volume_max: Math.min(spec.volumeMax, rx.options.max_volume ?? spec.volumeMax),
+    volume_top: spec.volumeMax,
+    volume_limit: rx.options.max_volume,
+    restore_volume: rx.options.restore_volume,
+    firmware: "R145-1119-1284",
+    host: hass.user.is_admin ? "10.10.30.55" : undefined,
+    zone_volume: Object.fromEntries(spec.zones.map((zone) => [zone, { max: zone === "main" ? spec.volumeMax : 80, db_step: zone === "main" ? spec.dbStep : null }])),
     volume_db_step: spec.dbStep,
     dirac_slots: spec.dirac ? spec.dirac.slice(1) : [],
     // The TX-RZ50 has no Home, Audio or Video key; the other fake models support every key.
@@ -344,6 +363,14 @@ export function makeHass({ model = "rz50", power = "on", signal = "atmos", admin
 
   // The receiver's CI settings: a copy of the fixture records, with the rules of ci_api.py.
   const ciRecords = structuredClone(CI_DATA.records);
+  const ciFamilies = structuredClone(CI_DATA.families);
+  if (!spec.dirac) {
+    // A model without Dirac Live has one set of levels, distances and crossovers.
+    for (const code of ["LCC", "SDC", "COC"]) ciRecords[code] = ciRecords[code].filter((record) => record.key.MM === "OFF");
+    for (const family of ciFamilies) family.keys = family.keys.filter((key) => !key.MM || key.MM === "OFF");
+  }
+  if (!spec.modes.some((code) => MODE_TABLE[code][1] === "thx")) delete ciRecords.TXC;
+  if (spec.zones.length < 3) ciRecords.MZC = ciRecords.MZC.filter((record) => record.key.ZN !== "003");
   const ciBaseline = {};
   const ciWrite = [];
   hass.ciWrites = ciWrite;
@@ -355,9 +382,9 @@ export function makeHass({ model = "rz50", power = "on", signal = "atmos", admin
   const ci = (message) => {
     if (message.type === "onkyo_eiscp/ci_info") {
       if (hass.ciSilent) return { supported: false, families: [] };
-      return { supported: true, families: CI_DATA.families };
+      return { supported: true, families: ciFamilies.filter((family) => ciRecords[family.code]?.length) };
     }
-    const family = CI_DATA.families.find((item) => item.code === message.code);
+    const family = ciFamilies.find((item) => item.code === message.code);
     if (!family) throw fail("ci_unknown_family", "Unknown settings family");
     if (message.type === "onkyo_eiscp/ci_read") {
       if (hass.ciSilent) throw fail("ci_no_reply", "The receiver did not answer");
@@ -397,6 +424,17 @@ export function makeHass({ model = "rz50", power = "on", signal = "atmos", admin
       throw Object.assign(new Error(text), { code: "name_in_use" });
     }
     if (message.type === "onkyo_eiscp/card_info") return info();
+    if (message.type === "onkyo_eiscp/set_options") {
+      wsOptions.push(message);
+      if ("max_volume" in message) rx.options.max_volume = message.max_volume === null || message.max_volume >= spec.volumeMax ? null : message.max_volume;
+      if ("restore_volume" in message) rx.options.restore_volume = message.restore_volume;
+      commit();
+      return null;
+    }
+    if (message.type === "history/history_during_period") {
+      const now = 41;
+      return { [message.entity_ids[0]]: Array.from({ length: 48 }, (_, i) => ({ s: String(Math.round(now - 6 + 6 * Math.sin(i / 7) + (i % 5) / 2)) })) };
+    }
     if (message.type.startsWith("onkyo_eiscp/ci_")) return ci(message);
     if (message.type === "onkyo_eiscp/set_names") {
       const target = message.kind === "inputs" ? rx.inputNames : rx.modeNames;

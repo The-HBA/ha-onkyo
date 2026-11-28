@@ -121,29 +121,41 @@ await page.close();
 await shot(page, "card-main-tablet");
 await page.close();
 
-({ page } = await openPanel(browser, server.url, { theme: "dark", viewport: DESKTOP }));
-await shot(page, "panel-desktop");
-await page.close();
-
-({ page } = await openPanel(browser, server.url, { theme: "dark", viewport: { ...PHONE, height: 1400 } }));
-await shot(page, "panel-phone");
-await page.close();
-
-// Advanced settings: groups closed, then a few opened.
-const openCi = async (page, title) => {
-  await page.locator("onkyo-panel .cigroup", { hasText: title }).locator("[data-ci=group]").click();
-  await page.locator("onkyo-panel .cigroup", { hasText: title }).locator(".cibody .cirow, .cibody .cih2").first().waitFor();
+// The sidebar page: each area on a desktop in dark, the light theme, and a phone.
+const area = async (page, key, tab) => {
+  await page.locator(`onkyo-panel .rail [data-a=area][data-v=${key}]`).evaluate((node) => node.click());
+  if (tab) await page.locator(`onkyo-panel .utabs [data-a=tab][data-v=${tab}]`).click();
+  await page.waitForFunction(() => !/Reading the/.test(document.querySelector("onkyo-panel").shadowRoot.textContent));
+  await page.waitForTimeout(150);
 };
-for (const [theme, viewport] of [["dark", { ...DESKTOP, height: 1500 }], ["light", { ...PHONE, height: 2200 }]]) {
-  ({ page } = await openPanel(browser, server.url, { theme, viewport }));
-  await page.locator("onkyo-panel .cig").scrollIntoViewIfNeeded();
-  await shot(page, `panel-advanced-${theme}`);
-  await openCi(page, "Input assign");
-  await openCi(page, "Speaker levels");
-  await page.locator("onkyo-panel .cigroup", { hasText: "Speaker levels" }).locator("[data-ci=block]").first().click();
-  await shot(page, `panel-advanced-open-${theme}`);
-  await page.close();
-}
+({ page } = await openPanel(browser, server.url, { theme: "dark", viewport: { ...DESKTOP, height: 1000 } }));
+await page.waitForTimeout(400);
+await shot(page, "panel-desktop");
+await area(page, "speakers", "room");
+await shot(page, "panel-room");
+await area(page, "sound", "eq");
+await shot(page, "panel-eq");
+await area(page, "inputs", "inputs");
+await page.locator("onkyo-panel .ilist button").nth(3).click();
+await shot(page, "panel-inputs");
+await area(page, "inputs", "modes");
+await page.locator("onkyo-panel .grp.modes .gh").nth(1).click();
+await shot(page, "panel-modes");
+await area(page, "system", "volume");
+await shot(page, "panel-volume");
+await page.close();
+
+({ page } = await openPanel(browser, server.url, { theme: "light", viewport: { ...DESKTOP, height: 1000 } }));
+await area(page, "video", "tv");
+await shot(page, "panel-video-light");
+await page.close();
+
+({ page } = await openPanel(browser, server.url, { theme: "dark", viewport: { ...PHONE, height: 1500 } }));
+await page.waitForTimeout(400);
+await shot(page, "panel-phone");
+await area(page, "speakers", "room");
+await shot(page, "panel-phone-room");
+await page.close();
 
 await browser.close();
 await server.close();

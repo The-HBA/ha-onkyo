@@ -258,7 +258,7 @@ FAMILIES: Final[Mapping[str, FamilySpec]] = {
         ),
         _family(
             "LCC",
-            "Channel levels (0.1 dB)",
+            "Channel levels (0.5 dB)",
             _fields(_SPEAKERS, _SIGNED),
             key=(_MM,),
             calibration=True,
@@ -438,7 +438,7 @@ def tokens(code: str, text: str) -> tuple[tuple[str, str], ...]:
 
 
 def format_signed(value: int) -> str:
-    """Format a signed level in the receiver's way: ``000``, ``+07``, ``-30`` (tenths of a dB)."""
+    """Format a signed level in the receiver's way: ``000``, ``+07``, ``-30`` (half dB steps)."""
     if not -99 <= value <= 99:  # noqa: PLR2004
         msg = f"level {value} out of range"
         raise CodecError(msg)

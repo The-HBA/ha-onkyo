@@ -2,11 +2,11 @@
 
 A Home Assistant integration for Onkyo network receivers (and Pioneer and Integra models that use the same eISCP protocol). It is local only: it talks to the receiver on your network, with no cloud and no accounts.
 
-Status: 0.1.2-beta. Built and checked on an Onkyo TX-RZ50. Other models are meant to work (the integration reads what the receiver supports) and are not tested yet.
+Status: 0.1.3-beta. Built and checked on an Onkyo TX-RZ50. Other models are meant to work (the integration reads what the receiver supports) and are not tested yet.
 
 Parts of this project were written with AI-assisted tooling.
 
-## What works in 0.1.2-beta
+## What works in 0.1.3-beta
 
 | Area | What you get |
 |---|---|
@@ -20,7 +20,7 @@ Parts of this project were written with AI-assisted tooling.
 | Repairs | A notice when the core Onkyo integration uses the same receiver |
 | Names and options | Rename, hide and order inputs and modes in one sheet; maximum volume and restore volume in Configure |
 | Remote card | One card with Main, Modes, Remote, Playing and Zones tabs, and a sidebar page "Onkyo" for the receiver settings |
-| Advanced settings | The sidebar page replaces the receiver's removed Web Setup: input and output assign, speaker levels, distances and crossovers (with restore), equalizer, per-input audio, HDMI, power, volume limits, zones and smaller options. Speaker layout and network are shown, never changed |
+| Sidebar page | The full setup, replacing the receiver's removed Web Setup: sound, equalizer, speaker levels and crossovers (with restore), inputs and listening modes, video and HDMI, zones, volume limits, power and Bluetooth. Speaker layout and network are never changed |
 | Diagnostics | Capabilities and values, with address and identifiers hidden |
 
 The tabs a model cannot use are hidden. Controls the model does not support are hidden too.
@@ -37,7 +37,7 @@ The tabs a model cannot use are hidden. Controls the model does not support are 
 
 ## The card
 
-Edit a dashboard, add a card, and pick Onkyo Remote. Choose the receiver in the card editor. The sidebar page opens the same card full screen with the rename tools for administrators.
+Edit a dashboard, add a card, and pick Onkyo Remote. Choose the receiver in the card editor. The sidebar page shows the same card next to the receiver's status and every setting.
 
 ## Install
 
@@ -53,7 +53,7 @@ The receiver closes its older connection when the same computer opens a new one.
 
 ## Names
 
-Rename, hide and order inputs and listening modes in one sheet: press Edit on the card's Input or Modes group, or open the Onkyo sidebar page and pick Names. Drag inputs to change their order. An empty name goes back to the receiver's own name. Hidden items stay available to the `send_raw` action. Only administrators can change names.
+Rename, hide and order inputs and listening modes in one sheet: press Edit on the card's Input or Modes group, or open the Onkyo sidebar page, Inputs and Listening modes. Drag inputs to change their order. An empty name goes back to the receiver's own name. Hidden items stay available to the `send_raw` action. Only administrators can change names.
 
 The integration's Configure button keeps the volume settings: the maximum volume (100 percent on the slider) and whether to put the volume back after power on.
 

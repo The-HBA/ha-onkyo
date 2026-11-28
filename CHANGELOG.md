@@ -1,7 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.1.3-beta
 
+The sidebar page is rebuilt as a settings app.
+
+- Areas: Remote, Sound, Speakers, Inputs, Video and HDMI, Zones and System, each with sub-tabs. They are tabs on top by default; a button in the toolbar switches to a side list. The choice is kept per browser. On a phone the areas are chips.
+- Speakers: a top view of the room with only the speakers the receiver has. Tap one for its level, distance and crossover. A bar offers Restore and Keep for changed calibration values.
+- Equalizer: a graphic equalizer with 15 bands (5 for the subwoofer), three presets, and the limit of 9 bands away from zero.
+- Inputs: each input opens its own page with names, jacks, skip, start volume and sound defaults. Listening modes are in folded groups. A renamed input or mode always shows the receiver's own name too.
+- Remote: the card with tone and levels and status tiles (temperature with a 24 hour graph, what is playing, model and firmware, setup).
+- System: the receiver maximum volume, the Home Assistant volume limit and the restore option are set on the page. Every volume shows dB and percent.
+- Every setting has a "?" with a plain explanation. No raw field codes are shown.
+- Fix: speaker levels are in 0.5 dB steps (the old page showed tenths).
+- Fix: Volume display "dB" is the receiver's relative setting (the old page had the two names the wrong way round).
+- Fix: the percent of a zone's volume uses the zone's own limit.
+- Distances and the Dirac Live slot of an input are read only until their meaning is confirmed on the receiver.
+- New websocket command `onkyo_eiscp/set_options` (volume limit, restore volume). `onkyo_eiscp/card_info` also reports the volume limits, the zones' volume scale, the firmware, and the address (to administrators only).
+- A model that does not answer the setup commands shows only the sound settings, names and Home Assistant's own options.
 - New documentation in `docs/`, a quality scale file, and issue templates.
 - Advanced settings: a calibration value is kept for Restore even when the read-back after a change fails; a silent receiver in standby no longer hides the section for good (Try again); Restore and Keep no longer race with changes; network settings need an administrator to read.
 - The log gets one line when the connection to the receiver is back.

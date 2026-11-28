@@ -1401,7 +1401,7 @@
   },
   {
    "code": "LCC",
-   "title": "Channel levels (0.1 dB)",
+   "title": "Channel levels (0.5 dB)",
    "calibration": true,
    "writable": true,
    "reason": "",

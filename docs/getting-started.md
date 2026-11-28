@@ -32,7 +32,7 @@ Open the integration and press Configure.
 | Maximum volume | The volume that counts as 100 percent on the slider. Home Assistant never sets the receiver above it. |
 | Put the volume back after power on | Some receivers jump to a loud level at power on. When on, the volume from before standby is set again. |
 
-Inputs and listening modes are renamed, hidden and ordered in the sheet that opens from Edit on the card, or from Names on the sidebar page.
+Inputs and listening modes are renamed, hidden and ordered in the sheet that opens from Edit on the card, or from Inputs and Listening modes on the sidebar page.
 
 ## Change the address
 

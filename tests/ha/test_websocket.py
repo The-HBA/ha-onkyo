@@ -68,9 +68,9 @@ async def test_card_info(
     assert groups["00"] == "stereo"
     assert groups["80"] == "surround"
     assert set(groups.values()) <= {"stereo", "surround", "thx", "dsp", "other"}
-    # No host and no MAC leave the integration.
+    # No MAC leaves the integration; the address only to an administrator (this client is one).
     assert MAC not in str(info)
-    assert "127.0.0.1" not in str(info)
+    assert info["host"] == "127.0.0.1"
 
 
 async def test_card_info_lists_inputs_and_modes_for_the_edit_sheet(
@@ -345,3 +345,95 @@ async def test_a_name_too_long_for_the_buttons_is_refused(
     )
     assert reply["success"] is False
     assert reply["error"]["code"] == "invalid_names"
+
+
+async def test_card_info_has_the_volume_and_receiver_facts_for_the_page(
+    hass: HomeAssistant, entry: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    await setup(hass, entry)
+    info = await _info(hass, hass_ws_client, entry)
+    assert info["volume_top"] >= info["volume_max"]
+    assert info["volume_limit"] is None
+    assert info["restore_volume"] is True
+    assert info["zone_volume"]["main"]["max"] == info["volume_top"]
+    assert info["zone_volume"]["main"]["db_step"] == 0.5
+    # The test connection is an administrator, so the address is there.
+    assert info["host"]
+
+
+async def test_set_options_stores_the_volume_limit_and_restore(
+    hass: HomeAssistant, entry: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    await setup(hass, entry)
+    top = (await _info(hass, hass_ws_client, entry))["volume_top"]
+    reply = await _ask(
+        hass,
+        hass_ws_client,
+        {
+            "type": "onkyo_eiscp/set_options",
+            "entry_id": entry.entry_id,
+            "max_volume": 100,
+            "restore_volume": False,
+        },
+    )
+    assert reply["success"], reply
+    await hass.async_block_till_done()
+    assert entry.options[CONF_MAX_VOLUME] == 100
+    info = await _info(hass, hass_ws_client, entry)
+    assert info["volume_limit"] == 100
+    assert info["volume_max"] == 100
+    assert info["restore_volume"] is False
+    # A limit at the receiver's top, or none, means no limit.
+    reply = await _ask(
+        hass,
+        hass_ws_client,
+        {"type": "onkyo_eiscp/set_options", "entry_id": entry.entry_id, "max_volume": top},
+    )
+    assert reply["success"], reply
+    await hass.async_block_till_done()
+    assert CONF_MAX_VOLUME not in entry.options
+
+
+async def test_set_options_refuses_a_limit_below_one(
+    hass: HomeAssistant, entry: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    await setup(hass, entry)
+    reply = await _ask(
+        hass,
+        hass_ws_client,
+        {"type": "onkyo_eiscp/set_options", "entry_id": entry.entry_id, "max_volume": 0},
+    )
+    assert reply["success"] is False
+    assert reply["error"]["code"] == "invalid_options"
+
+
+async def test_set_options_and_host_need_an_administrator(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    hass_ws_client: WebSocketGenerator,
+    hass_admin_user: Any,
+) -> None:
+    await setup(hass, entry)
+    hass_admin_user.groups = []
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "onkyo_eiscp/set_options", "entry_id": entry.entry_id, "max_volume": 50}
+    )
+    reply = await client.receive_json()
+    assert reply["success"] is False
+    assert reply["error"]["code"] == "unauthorized"
+    await client.send_json_auto_id({"type": "onkyo_eiscp/card_info", "entry_id": entry.entry_id})
+    info = (await client.receive_json())["result"]
+    assert "host" not in info
+
+
+async def test_set_options_refuses_a_boolean_limit(
+    hass: HomeAssistant, entry: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    await setup(hass, entry)
+    reply = await _ask(
+        hass,
+        hass_ws_client,
+        {"type": "onkyo_eiscp/set_options", "entry_id": entry.entry_id, "max_volume": True},
+    )
+    assert reply["success"] is False

@@ -25,17 +25,36 @@ Press Edit on the Input or Modes group. Rename an item, hide it, or drag inputs 
 
 ## The sidebar page
 
-The Onkyo entry in the sidebar shows the card full screen with the Names and Receiver tools.
+The Onkyo entry in the sidebar is the receiver's full setup, the place the removed Web Setup page used to be. It works for every receiver. A receiver that has no Dirac Live, THX or zones simply does not show them.
 
 ![Sidebar page](images/panel-desktop.png)
 
-### Advanced settings
+The areas are tabs on top. The button at the right of the toolbar switches them to a side list with a summary of each area. The choice is kept per browser. On a phone the areas are a row of chips.
 
-This section replaces the receiver's removed Web Setup page. It groups input assign, names and volume, per-input audio and HDMI, TV out and HDMI, speaker levels, distances and crossovers, the equalizer, power and volume limits, zones, other options, and read-only information.
+| Area | Sub-tabs | What it holds |
+|---|---|---|
+| Remote | | The remote card, tone and levels, and status tiles: temperature with a 24 hour graph, what is playing, model and firmware, speaker layout and Dirac slot |
+| Sound | Tone and options, Equalizer, Audio formats | Bass, treble, late night, Music Optimizer, a 15 band equalizer with three presets, Dolby, DTS, IMAX and THX options |
+| Speakers | Room, Crossover, Layout | A top view of the room: tap a speaker for its level, distance and crossover |
+| Inputs | Inputs, Listening modes | Every input as its own page: names, jacks, skip, start volume, defaults. Listening modes in folded groups |
+| Video and HDMI | TV out, HDMI control | HDMI out, upscaling, on-screen menu, CEC, ARC |
+| Zones | Zones, Options | Output level, maximum and power-on volume for each zone |
+| System | Volume, Power, Bluetooth, Display and lock | Volume limits, auto standby, Bluetooth, dimmer, locks |
 
-![Advanced settings](images/panel-advanced-open-dark.png)
+![Room view](images/panel-room.png)
+![Equalizer](images/panel-eq.png)
+![Inputs](images/panel-inputs.png)
+
+Things to know:
 
 - Only administrators can change a value.
-- Speaker levels, distances and crossovers are part of your Dirac calibration. The first change to a record saves its old values; Restore puts them back, and Keep forgets them. The saved values last until Home Assistant restarts or the integration reloads.
-- Speaker layout and network are shown and never changed.
-- A model that does not answer these settings shows no section. A receiver in standby may not answer; press Try again after switching it on.
+- Every volume shows dB and percent. Percent is the remote card's scale: 100 % is the Home Assistant volume limit (the limit of a zone for its own volume).
+- Speaker levels, distances and crossovers belong to the Dirac Live calibration. The first change to a value saves the old one; the bar above the room offers Restore and Keep. The saved values last until Home Assistant restarts or the integration reloads.
+- Levels move in 0.5 dB steps. Distances and the Dirac Live slot of an input are shown, not changed, until their meaning is confirmed on the receiver.
+- The speaker layout and the network are shown or left out and never changed.
+- Renamed inputs and modes always show the receiver's own name beside the new one.
+- A receiver that does not answer the setup commands shows a note and only the sound settings, names and Home Assistant's own options. A receiver in standby may not answer; press Try again after switching it on.
+
+On a phone the same page is one column:
+
+![Sidebar page on a phone](images/panel-phone-room.png)

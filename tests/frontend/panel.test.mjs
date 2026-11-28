@@ -1,4 +1,4 @@
-// Browser tests of the sidebar page (onkyo-panel) with a fake hass.
+// Browser tests of the sidebar page (onkyo-panel) with a fake hass that plays the receiver.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -30,113 +30,152 @@ async function using(options, body) {
   }
 }
 
-const titles = (page) => page.locator("onkyo-panel .right .rs .gt").allInnerTexts();
-const leftTitles = (page) => page.locator("onkyo-panel .leftx .gt").allInnerTexts();
+const P = "onkyo-panel";
 const calls = (page) => page.evaluate(() => window.hass.calls);
+const ciWrites = (page) => page.evaluate(() => window.hass.ciWrites);
+const wsCalls = (page, type) => page.evaluate((t) => window.hass.wsCalls.filter((m) => m.type === t), type);
+const areas = (page) => page.locator(`${P} .rail .t`).allInnerTexts();
+const subTabs = (page) => page.locator(`${P} .utabs [role=tab]`).allInnerTexts();
+const go = async (page, area, tab) => {
+  await page.locator(`${P} .rail [data-a=area][data-v=${area}]`).evaluate((n) => n.click());
+  if (tab) await page.locator(`${P} .utabs [data-a=tab][data-v=${tab}]`).click();
+};
+const row = (page, label) => page.locator(`${P} .row`).filter({ has: page.locator(".lb .t", { hasText: new RegExp(`^${label}\\??$`) }) });
+const titlesOf = async (page) => (await page.locator(`${P} .grp .gt`).allInnerTexts()).map((text) => text.replace(/\s*\?$/, ""));
+const spk = (page, id) => page.locator(`${P} .room .spk[data-v="${id}"]`);
+const settled = (page) => page.waitForFunction(() => !/Reading the/.test(document.querySelector("onkyo-panel").shadowRoot.textContent));
 
-describe("sidebar page", () => {
-  test("shows the card and the settings the model has", () =>
+describe("frame and areas", () => {
+  test("the toolbar, the areas and the remote card of a full receiver", () =>
     using({}, async (page) => {
-      assert.equal(await page.locator("onkyo-panel h1").innerText(), "Onkyo");
-      assert.equal(await page.locator("onkyo-panel onkyo-remote-card .hname").innerText(), "Onkyo TX-RZ50");
-      assert.deepEqual(await titles(page), ["Tone", "Levels", "Sound", "Setup"]);
-      // Wide screen: names and receiver info sit under the card.
-      assert.deepEqual(await leftTitles(page), ["Names", "Receiver"]);
+      assert.equal(await page.locator(`${P} h1`).innerText(), "Onkyo");
+      await page.waitForFunction(() => document.querySelector("onkyo-panel").shadowRoot.querySelectorAll(".rail .t").length >= 7);
+      assert.deepEqual(await areas(page), ["Remote", "Sound", "Speakers", "Inputs", "Video and HDMI", "Zones", "System"]);
+      assert.equal(await page.locator(`${P} onkyo-remote-card .hname`).innerText(), "Onkyo TX-RZ50");
+      assert.match(await page.locator(`${P} .stat`).innerText(), /On .* Streaming .* 41 °C/);
+      // One receiver: no selector.
+      assert.equal(await page.locator(`${P} .rx`).count(), 0);
     }));
 
-  test("a smaller model shows only what it has (RULES.md 4)", () =>
+  test("every area has its sub-tabs, in order", () =>
+    using({}, async (page) => {
+      await page.waitForFunction(() => document.querySelector("onkyo-panel").shadowRoot.querySelectorAll(".rail .t").length >= 7);
+      const expected = {
+        sound: ["Tone and options", "Equalizer", "Audio formats"],
+        speakers: ["Room", "Crossover", "Layout"],
+        inputs: ["Inputs", "Listening modes"],
+        video: ["TV out", "HDMI control"],
+        zones: ["Zones", "Options"],
+        system: ["Volume", "Power", "Bluetooth", "Display and lock"],
+      };
+      for (const [area, tabs] of Object.entries(expected)) {
+        await go(page, area);
+        assert.deepEqual(await subTabs(page), tabs, area);
+      }
+    }));
+
+  test("a model without Dirac, THX and a third zone shows only what it has (RULES.md 4)", () =>
+    using({ model: "nr6100" }, async (page) => {
+      await page.waitForFunction(() => document.querySelector("onkyo-panel").shadowRoot.querySelectorAll(".rail .t").length >= 7);
+      await go(page, "speakers", "room");
+      await page.locator(`${P} .room`).waitFor();
+      assert.equal(await page.locator(`${P} [data-a=mm]`).count(), 0, "no Dirac slot picker");
+      await go(page, "inputs", "modes");
+      assert.equal(await page.locator(`${P} .grp.modes .gt`, { hasText: "THX" }).count(), 0);
+      await go(page, "zones", "zones");
+      await settled(page);
+      assert.deepEqual(await titlesOf(page), ["Zone 2"]);
+      await go(page, "sound", "formats");
+      await settled(page);
+      assert.equal(await page.locator(`${P} .grp .gt`, { hasText: "THX" }).count(), 0);
+    }));
+
+  test("a receiver that does not answer setup commands shows sound, inputs and system only", () =>
     using({ model: "small" }, async (page) => {
-      const gt = await titles(page);
-      assert.ok(gt.includes("Tone") && gt.includes("Levels") && gt.includes("Setup"));
-      assert.ok(!gt.includes("Sound"));
-      assert.equal(await page.locator("onkyo-panel .right .step", { hasText: "Vocal enhancer" }).count(), 0);
+      await page.waitForFunction(() => document.querySelector("onkyo-panel").shadowRoot.textContent.includes("does not report its setup"), null, { timeout: 5000 }).catch(() => {});
+      await go(page, "sound");
+      assert.match(await page.locator(`${P} .note.warn`).innerText(), /does not report its setup settings/);
+      assert.deepEqual(await areas(page), ["Remote", "Sound", "Inputs", "System"]);
+      assert.deepEqual(await subTabs(page), ["Tone and options"]);
+      await go(page, "system");
+      assert.deepEqual(await subTabs(page), ["Volume", "Display and lock"]);
+      assert.deepEqual(await titlesOf(page), ["Volume limits"]);
+      await go(page, "system", "display");
+      assert.deepEqual(await titlesOf(page), ["Display"]);
     }));
 
-  test("a stepper sets a number; one the receiver refuses reads Not available", () =>
-    using({}, async (page) => {
-      await page.locator("onkyo-panel [aria-label='Bass up']").click();
-      assert.deepEqual((await calls(page))[0], {
-        domain: "number",
-        service: "set_value",
-        data: { entity_id: "number.onkyo_tx_rz50_bass", value: -1 },
-      });
-      assert.equal(await page.locator("onkyo-panel [data-value='number.bass']").innerText(), "-1 dB");
-      assert.equal(await page.locator("onkyo-panel [data-value='number.center_level']").innerText(), "Not available");
-    }));
-
-  test("a select and a switch call their services", () =>
-    using({}, async (page) => {
-      await page.locator("onkyo-panel .rowsel", { hasText: "Equalizer" }).locator(".opt", { hasText: "Preset 2" }).click();
-      await page.locator("onkyo-panel .tgl", { hasText: "Cinema filter" }).click();
-      const done = (await calls(page)).map((c) => `${c.domain}.${c.service}`);
-      assert.deepEqual(done, ["select.select_option", "switch.turn_on"]);
-      assert.equal(await page.locator("onkyo-panel .tgl", { hasText: "Cinema filter" }).getAttribute("aria-checked"), "true");
-    }));
-
-  test("an administrator renames from the page; a user is told why not", async () => {
-    await using({}, async (page) => {
-      await page.locator("onkyo-panel .setlink", { hasText: "Rename, hide and order inputs" }).click();
-      const sheet = page.locator("onkyo-panel dialog.sheet");
-      await sheet.waitFor();
-      assert.equal(await sheet.locator("h2").innerText(), "Rename inputs");
-    });
-    await using({ admin: false }, async (page) => {
-      assert.equal(await page.locator("onkyo-panel .setlink", { hasText: "Rename" }).count(), 0);
-      assert.match(await page.locator("onkyo-panel .leftx").innerText(), /Only an administrator/);
-    });
-  });
-
-  test("two receivers: a picker switches between them", () =>
+  test("two receivers: a selector shows; one receiver: none", () =>
     using({ otherReceiver: true }, async (page) => {
-      const picker = page.locator("onkyo-panel select[data-device]");
-      assert.equal(await picker.locator("option").count(), 2);
+      await page.locator(`${P} .rx`).click();
+      assert.equal(await page.locator(`${P} .pmenu [role=menuitem]`).count(), 2);
     }));
 
-  test("standby says some settings need the receiver on", () =>
-    using({ power: "standby" }, async (page) => {
-      assert.match(await page.locator("onkyo-panel .right .notice").innerText(), /standby/);
+  test("areas as tabs on top by default; the side list is a per-browser choice", () =>
+    using({}, async (page) => {
+      assert.equal(await page.locator(`${P} .atabs`).count(), 1);
+      await page.locator(`${P} [aria-label='Page layout']`).click();
+      await page.locator(`${P} [role=menuitemradio]`, { hasText: "In a side list" }).click();
+      assert.equal(await page.locator(`${P} .atabs`).count(), 0);
+      assert.equal(await page.evaluate(() => localStorage.getItem("onkyo-nav")), "rail");
+      assert.match(await page.locator(`${P} .rail .s`).first().innerText(), /Remote and status/);
     }));
 
-  test("a phone shows one column and the menu button opens Home Assistant's sidebar", () =>
+  test("the phone shows chips and underline sub-tabs, and the menu button opens Home Assistant's sidebar", () =>
     using({ viewport: PHONE }, async (page) => {
-      await page.locator("onkyo-panel .menu").click();
+      await page.locator(`${P} .tb .menu`).click();
       assert.equal(await page.evaluate(() => window.menuToggles), 1);
+      assert.equal(await page.locator(`${P} .atabs`).count(), 0);
+      await go(page, "sound");
+      assert.equal(await page.locator(`${P} .utabs`).count(), 1);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
-      const left = await page.locator("onkyo-panel .left").boundingBox();
-      const right = await page.locator("onkyo-panel .right").boundingBox();
-      assert.ok(right.y >= left.y + left.height - 1, "settings sit below the card");
-      // One column: names and receiver info come last, after the settings.
-      assert.deepEqual(await leftTitles(page), []);
-      assert.deepEqual((await titles(page)).slice(-2), ["Names", "Receiver"]);
-    }));
-
-  test("a desktop shows the card beside the settings", () =>
-    using({ viewport: DESKTOP }, async (page) => {
-      const left = await page.locator("onkyo-panel .left").boundingBox();
-      const right = await page.locator("onkyo-panel .right").boundingBox();
-      assert.ok(right.x >= left.x + left.width - 1, "settings sit to the right of the card");
-      // The two columns end near the same height (no long right column beside empty space).
-      assert.ok(Math.abs(left.y + left.height - (right.y + right.height)) < right.height * 0.4, `${left.height} vs ${right.height}`);
+      // The layout choice is for desktops only.
+      assert.equal(await page.locator(`${P} [aria-label='Page layout']`).isVisible(), false);
     }));
 
   test("a part that fails to load shows a message with Reload, not a blank page", async () => {
     const page = await browser.newPage({ viewport: DESKTOP });
     try {
-      await page.route("**/styles.js*", (route) => route.abort());
+      await page.route("**/panel/style.js*", (route) => route.abort());
       await page.goto(`${server.url}/panel.html`);
       await page.waitForFunction(() => window.panelReady);
       await page.evaluate(() => window.mountPanel({}));
       await page.waitForFunction(() => document.querySelector("onkyo-panel")?.shadowRoot?.textContent?.includes("could not load"), null, { timeout: 5000 });
-      assert.equal(await page.locator("onkyo-panel button", { hasText: "Reload" }).count(), 1);
+      assert.equal(await page.locator(`${P} button`, { hasText: "Reload" }).count(), 1);
     } finally {
       await page.close();
     }
   });
 
+  test("standby: a note on each area, sound groups dimmed, setup values still shown", () =>
+    using({ power: "standby" }, async (page) => {
+      await page.waitForFunction(() => document.querySelector("onkyo-panel").shadowRoot.querySelectorAll(".rail .t").length >= 7);
+      assert.match(await page.locator(`${P} .stat`).innerText(), /Standby/);
+      await go(page, "sound", "tone");
+      assert.match(await page.locator(`${P} .note.warn`).innerText(), /standby/);
+      assert.ok((await page.locator(`${P} .grp.dim`).count()) >= 1);
+      await go(page, "video", "tv");
+      await page.locator(`${P} .seg`).first().waitFor();
+      assert.equal(await page.locator(`${P} .grp.dim`).count(), 0);
+    }));
+});
+
+describe("remote and status", () => {
+  test("tone and levels beside the card; a stepper sets a number", () =>
+    using({}, async (page) => {
+      await page.locator(`${P} [aria-label='Bass up']`).click();
+      assert.deepEqual((await calls(page))[0], { domain: "number", service: "set_value", data: { entity_id: "number.onkyo_tx_rz50_bass", value: -1 } });
+      assert.equal(await page.locator(`${P} [data-value='number.bass']`).innerText(), "−1 dB");
+    }));
+
   test("holding a stepper counts from the last value sent", () =>
     using({}, async (page) => {
-      await page.evaluate(() => { window.hass.callService = async (d, s, data) => { window.hass.calls.push({ d, s, data }); await new Promise((r) => setTimeout(r, 400)); }; });
-      const up = page.locator("onkyo-panel [aria-label='Bass up']");
+      await page.evaluate(() => {
+        window.hass.callService = async (d, s, data) => {
+          window.hass.calls.push({ d, s, data });
+          await new Promise((r) => setTimeout(r, 400));
+        };
+      });
+      const up = page.locator(`${P} [aria-label='Bass up']`);
       const box = await up.boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
@@ -147,183 +186,343 @@ describe("sidebar page", () => {
       assert.deepEqual(values, [...values].sort((a, b) => a - b));
       assert.equal(new Set(values).size, values.length, `repeats: ${values}`);
     }));
+
+  test("the status tiles: temperature in two units with a history, now, receiver and setup", () =>
+    using({}, async (page) => {
+      const tiles = page.locator(`${P} .tile`);
+      await tiles.first().waitFor();
+      const text = await page.locator(`${P} .tiles`).innerText();
+      assert.match(text, /41 °C/);
+      assert.match(text, /106 °F/);
+      assert.match(text, /Last 24 hours/);
+      assert.match(text, /Onkyo TX-RZ50/);
+      assert.match(text, /10\.10\.30\.55/);
+      await page.waitForFunction(() => /Slot 3 in use/.test(document.querySelector("onkyo-panel").shadowRoot.querySelector(".tiles").textContent));
+      assert.match(await page.locator(`${P} .tiles`).innerText(), /6\.1 \(no center\)/);
+      // 42 fields the manual does not explain are counted, not shown.
+      assert.match(await page.locator(`${P} .tile`, { hasText: "Setup" }).innerText(), /Settings not shown\s*\?\s*42/);
+    }));
+
+  test("the address is for administrators only", () =>
+    using({ admin: false }, async (page) => {
+      await page.locator(`${P} .tiles`).waitFor();
+      assert.doesNotMatch(await page.locator(`${P} .tiles`).innerText(), /10\.10\.30\.55/);
+    }));
+
+  test("the \"?\" next to a setting explains it in plain words", () =>
+    using({}, async (page) => {
+      await page.locator(`${P} .row`, { hasText: "Bass" }).locator(".hq").click();
+      assert.match(await page.locator(`${P} .pop`).innerText(), /Raises or lowers the low frequencies/);
+      await page.keyboard.press("Escape");
+      assert.equal(await page.locator(`${P} .pop`).isVisible(), false);
+    }));
 });
 
-// ---------------------------------------------------------------------------------------
-// Advanced settings (CI): onkyo_eiscp/ci_info, ci_read, ci_set, ci_restore
-
-const ci = (page) => page.locator("onkyo-panel .cig");
-const group = (page, title) => ci(page).locator(".cigroup", { hasText: title });
-const openGroup = async (page, title) => {
-  await group(page, title).locator("[data-ci=group]").click();
-  await group(page, title).locator(".cibody").waitFor();
-  await page.waitForFunction(() => !document.querySelector("onkyo-panel").shadowRoot.querySelector(".cibody .empty"));
-};
-const row = (scope, label) => scope.locator(".cirow").filter({ has: scope.page().locator(".n", { hasText: new RegExp(`^${label}$`) }) });
-const ciWrites = (page) => page.evaluate(() => window.hass.ciWrites);
-
-describe("advanced settings", () => {
-  test("a receiver that answers shows the groups; every one is closed at first", () =>
+describe("sound", () => {
+  test("a select and a switch call their services", () =>
     using({}, async (page) => {
-      await ci(page).waitFor();
-      const titles = await ci(page).locator(".cigroup > .cih .n").evaluateAll((nodes) => nodes.map((node) => node.firstChild.textContent));
-      assert.deepEqual(titles, [
-        "Input assign",
-        "Input names and volume",
-        "Per-input audio and HDMI",
-        "TV out and HDMI",
-        "Speaker levels, distances and crossover",
-        "Equalizer",
-        "Power and volume",
-        "Multi-zone",
-        "Other options",
-        "Read only",
-      ]);
-      assert.equal(await ci(page).locator(".cibody").count(), 0);
+      await go(page, "sound", "tone");
+      await row(page, "Late night").locator("button", { hasText: "Low" }).click();
+      await row(page, "Cinema filter").locator("[role=switch]").click();
+      const done = (await calls(page)).map((c) => `${c.domain}.${c.service}`);
+      assert.deepEqual(done, ["select.select_option", "switch.turn_on"]);
     }));
 
-  test("a model that does not answer shows no advanced settings (RULES.md 4)", () =>
-    using({ model: "small" }, async (page) => {
-      await page.waitForTimeout(100);
-      assert.equal(await page.locator("onkyo-panel .cig").count(), 0);
+  test("the equalizer: 15 bands, 0.5 dB, at most 9 away from zero", () =>
+    using({}, async (page) => {
+      await go(page, "sound", "eq");
+      await page.locator(`${P} .geq input`).first().waitFor();
+      assert.equal(await page.locator(`${P} .geq input`).count(), 15);
+      assert.match(await page.locator(`${P} .eqtop .chip`).innerText(), /0 of 9 bands used/);
+      for (let i = 0; i < 9; i++) {
+        await page.locator(`${P} .geq input`).nth(i).fill("1.5");
+        await page.waitForFunction((n) => window.hass.ciWrites.length === n, i + 1);
+      }
+      assert.deepEqual((await ciWrites(page))[0], { code: "EQC", key: { PS: "001", CH: "FRT" }, changes: { B1: "+03" } });
+      await page.locator(`${P} .geq input`).nth(9).fill("1");
+      await page.waitForFunction(() => window.toasts.length === 1);
+      assert.equal((await ciWrites(page)).length, 9);
+      assert.match(await page.locator(`${P} .eqtop .chip`).innerText(), /9 of 9 bands used/);
+      await page.locator(`${P} .eqtop .btn`, { hasText: "Flat" }).click();
+      await page.waitForFunction(() => window.hass.ciWrites.length === 10);
+      assert.match(await page.locator(`${P} .eqtop .chip`).innerText(), /0 of 9 bands used/);
     }));
 
-  test("input assign shows the jacks with names and sets one", () =>
+  test("the subwoofer group has five bands", () =>
     using({}, async (page) => {
-      await openGroup(page, "Input assign");
-      const hdmi = group(page, "Input assign").locator(".cifamily", { hasText: "HDMI input assign" });
-      // The names are the receiver's input names from card_info; the CD row is None.
-      const cd = row(hdmi, "CD");
-      assert.equal(await cd.locator("select").inputValue(), "NON");
-      await cd.locator("select").selectOption("HI6");
+      await go(page, "sound", "eq");
+      await page.locator(`${P} .glist button`, { hasText: "Subwoofer" }).click();
+      await page.waitForFunction(() => document.querySelector("onkyo-panel").shadowRoot.querySelectorAll(".geq input").length === 5);
+    }));
+
+  test("audio formats: THX only where the model has THX modes", () =>
+    using({}, async (page) => {
+      await go(page, "sound", "formats");
+      await settled(page);
+      const titles = await titlesOf(page);
+      assert.deepEqual(titles, ["Stereo and mono", "Dolby", "DTS and IMAX", "THX"]);
+      await row(page, "DTS auto surround").locator("[role=switch]").click();
       await page.waitForFunction(() => window.hass.ciWrites.length === 1);
-      assert.deepEqual((await ciWrites(page))[0], { code: "HIC", key: {}, changes: { CD: "HI6" } });
-      assert.equal(await row(hdmi, "CD").locator("select").inputValue(), "HI6");
-      // Video assign is all None on this model, so it does not show at all.
-      assert.equal(await group(page, "Input assign").locator(".cifamily", { hasText: "Video input assign" }).count(), 0);
+      assert.deepEqual((await ciWrites(page))[0], { code: "DTC", key: {}, changes: { AS: "000" } });
+    }));
+});
+
+describe("speakers", () => {
+  test("the room shows the speakers present; levels are 0.5 dB per unit", () =>
+    using({}, async (page) => {
+      await go(page, "speakers", "room");
+      await page.locator(`${P} .room .spk`).first().waitFor();
+      const spks = await page.locator(`${P} .room .spk text:not(.val)`).allTextContents();
+      assert.deepEqual(spks.sort(), ["FL", "FR", "SBL", "SBR", "SL", "SR", "SW"]);
+      // Slot 3 is in use; SW -10 units is -5.0 dB (not -1.0).
+      const val = spk(page, "SW").locator(".val");
+      assert.equal(await val.textContent(), "−5.0 dB");
+      await page.locator(`${P} [data-a=mm][data-v=MM1]`).click();
+      assert.equal(await val.textContent(), "−15.0 dB");
     }));
 
-  test("a bit is a switch; a skipped input says on", () =>
+  test("a level change is kept for Restore; Keep forgets it", () =>
     using({}, async (page) => {
-      await openGroup(page, "Input assign");
-      const skip = group(page, "Input assign").locator(".cifamily", { hasText: "Input skip" });
-      const aux = row(skip, "AUX").locator("[role=switch]");
-      assert.equal(await aux.getAttribute("aria-checked"), "false");
-      await aux.click();
+      await go(page, "speakers", "room");
+      await page.locator(`${P} .room .spk`).first().waitFor();
+      await spk(page, "SW").locator("circle").click();
+      await page.locator(`${P} [aria-label='Subwoofer level up']`).click();
       await page.waitForFunction(() => window.hass.ciWrites.length === 1);
-      assert.deepEqual((await ciWrites(page))[0].changes, { AX: "001" });
-      assert.equal(await row(skip, "AUX").locator("[role=switch]").getAttribute("aria-checked"), "true");
-    }));
-
-  test("speaker levels show tenths of a dB, set one and restore", () =>
-    using({}, async (page) => {
-      await openGroup(page, "Speaker levels");
-      assert.match(await group(page, "Speaker levels").locator(".notice").innerText(), /calibration/);
-      const levels = group(page, "Speaker levels").locator(".cifamily", { hasText: "Channel levels" });
-      await levels.locator(".ciblock", { hasText: "Dirac slot 1" }).locator("[data-ci=block]").click();
-      const block = () => levels.locator(".ciblock", { hasText: "Dirac slot 1" });
-      const sub = () => row(block(), "Subwoofer").locator("input");
-      assert.equal(await sub().inputValue(), "-3.0");
-      await sub().fill("-2.9");
-      await sub().blur();
-      await page.waitForFunction(() => window.hass.ciWrites.length === 1);
-      assert.deepEqual((await ciWrites(page))[0], { code: "LCC", key: { MM: "MM1" }, changes: { SW: "-29" } });
-      assert.equal(await sub().inputValue(), "-2.9");
-      assert.match(await block().locator(".ciact").innerText(), /1 changed/);
-      await block().locator("[data-ci=restore]").click();
-      await page.waitForFunction(() => document.querySelector("onkyo-panel").shadowRoot.querySelector(".ciact") === null);
-      assert.equal(await sub().inputValue(), "-3.0");
-      // Only the calibration families offer it.
-      assert.equal(await group(page, "Power and volume").count(), 1);
-    }));
-
-  test("Keep forgets the saved values and leaves the new ones", () =>
-    using({}, async (page) => {
-      await openGroup(page, "Speaker levels");
-      const dist = group(page, "Speaker levels").locator(".cifamily", { hasText: "Speaker distances" });
-      await dist.locator(".ciblock", { hasText: "Dirac slot 2" }).locator("[data-ci=block]").click();
-      const fr = row(dist.locator(".ciblock", { hasText: "Dirac slot 2" }), "Front right").locator("input");
-      await fr.fill("4");
-      await fr.blur();
-      await page.waitForFunction(() => window.hass.ciWrites.length === 1);
-      assert.deepEqual((await ciWrites(page))[0].changes, { FR: "004" });
-      await dist.locator("[data-ci=keep]").click();
-      await page.waitForFunction(() => document.querySelector("onkyo-panel").shadowRoot.querySelector(".ciact") === null);
-      assert.equal(await row(dist.locator(".ciblock", { hasText: "Dirac slot 2" }), "Front right").locator("input").inputValue(), "4");
-    }));
-
-  test("the unit of distance is read only", () =>
-    using({}, async (page) => {
-      await openGroup(page, "Speaker levels");
-      const dist = group(page, "Speaker levels").locator(".cifamily", { hasText: "Speaker distances" });
-      const unit = row(dist.locator(".ciblock", { hasText: "All records" }), "Unit").locator("select");
-      assert.equal(await unit.isDisabled(), true);
-    }));
-
-  test("the layout and the network are shown and never writable", () =>
-    using({}, async (page) => {
-      await openGroup(page, "Read only");
-      const body = group(page, "Read only");
-      assert.match(await body.innerText(), /Speaker layout/);
-      assert.match(await body.innerText(), /Network/);
-      const enabled = await body.locator("input:not([disabled]), select:not([disabled]), [role=switch]:not([disabled])").count();
-      assert.equal(enabled, 0);
-    }));
-
-  test("a volume that is a word or a level", () =>
-    using({}, async (page) => {
-      await openGroup(page, "Power and volume");
-      const vol = group(page, "Power and volume").locator(".cifamily", { hasText: "Volume" });
-      const power = () => row(vol, "Power-on volume");
-      assert.equal(await power().locator("select").inputValue(), "#");
-      assert.equal(await power().locator("input").inputValue(), "124");
-      await power().locator("input").fill("90");
-      await power().locator("input").blur();
-      await page.waitForFunction(() => window.hass.ciWrites.length === 1);
-      assert.deepEqual((await ciWrites(page))[0].changes, { PV: "090" });
-      await power().locator("select").selectOption("LST");
+      assert.deepEqual((await ciWrites(page))[0], { code: "LCC", key: { MM: "MM3" }, changes: { SW: "-09" } });
+      assert.match(await page.locator(`${P} .note.warn`).innerText(), /1 calibration value changed on Slot 3/);
+      await page.locator(`${P} .note .btn`, { hasText: "Restore" }).click();
+      await page.waitForFunction(() => !document.querySelector("onkyo-panel").shadowRoot.querySelector(".note.warn"));
+      assert.equal(await page.locator(`${P} .room .spk`).filter({ hasText: "SW" }).locator(".val").textContent(), "−5.0 dB");
+      await page.locator(`${P} [aria-label='Subwoofer level down']`).click();
       await page.waitForFunction(() => window.hass.ciWrites.length === 2);
-      assert.deepEqual((await ciWrites(page))[1].changes, { PV: "LST" });
+      await page.locator(`${P} .note .btn`, { hasText: "Keep" }).click();
+      await page.waitForFunction(() => !document.querySelector("onkyo-panel").shadowRoot.querySelector(".note.warn"));
+      assert.equal(await page.locator(`${P} .room .spk`).filter({ hasText: "SW" }).locator(".val").textContent(), "−5.5 dB");
+    }));
+
+  test("a distance is read only until its unit is confirmed", () =>
+    using({}, async (page) => {
+      await go(page, "speakers", "room");
+      await page.locator(`${P} .room .spk`).first().waitFor();
+      await page.locator(`${P} [data-a=show][data-v=sdc]`).click();
+      await spk(page, "SL").locator("circle").click();
+      const distance = row(page, "Distance");
+      assert.match(await distance.innerText(), /To be confirmed on the receiver/);
+      assert.equal(await distance.locator("button, input, select").count(), 1, "only the help button");
+      assert.deepEqual(await ciWrites(page), []);
+    }));
+
+  test("crossover: a set, one select per group and the low pass of LFE", () =>
+    using({}, async (page) => {
+      await go(page, "speakers", "xover");
+      await row(page, "Front").locator("select").waitFor();
+      assert.equal(await row(page, "Front").locator("select").inputValue(), "070");
+      await row(page, "Front").locator("select").selectOption("080");
+      await page.waitForFunction(() => window.hass.ciWrites.length === 1);
+      assert.deepEqual((await ciWrites(page))[0], { code: "COC", key: { MM: "MM3", XM: "IND" }, changes: { FR: "080" } });
+      assert.equal(await row(page, "Center").count(), 0, "no center speaker, no center crossover");
+    }));
+
+  test("layout is read only; the speaker virtualizer is a switch", () =>
+    using({}, async (page) => {
+      await go(page, "speakers", "layout");
+      await row(page, "Speaker channels").waitFor();
+      assert.match(await row(page, "Speaker channels").innerText(), /6\.1/);
+      assert.match(await row(page, "Impedance").innerText(), /6 ohms or more/);
+      assert.equal(await page.locator(`${P} .grp`, { hasText: "Speaker layout" }).locator("[role=switch], select, input").count(), 0);
+    }));
+});
+
+describe("inputs and listening modes", () => {
+  test("the list shows names, the back-panel name and the jacks; an input opens its own page", () =>
+    using({}, async (page) => {
+      await go(page, "inputs", "inputs");
+      const list = page.locator(`${P} .ilist`);
+      await list.waitFor();
+      await page.waitForFunction(() => document.querySelector("onkyo-panel").shadowRoot.querySelector(".ilist .js")?.textContent.includes("HDMI"));
+      const first = list.locator("button").first();
+      assert.match(await first.innerText(), /Movie/);
+      assert.match(await first.innerText(), /BD\/DVD/);
+      assert.match(await first.innerText(), /HDMI 1 · Coaxial 1 · Analog 1/);
+      await list.locator("button", { hasText: "AUX" }).click();
+      assert.match(await page.locator(`${P} .idet .dh`).innerText(), /AUX/);
+      assert.match(await page.locator(`${P} .ilist button[aria-current=true]`).innerText(), /AUX/);
+      assert.match(await page.locator(`${P} .idet`).innerText(), /Front panel HDMI/);
+    }));
+
+  test("renaming in Home Assistant keeps the receiver's name visible", () =>
+    using({}, async (page) => {
+      await go(page, "inputs", "inputs");
+      await page.locator(`${P} .ilist`).waitFor();
+      await page.locator(`${P} .ilist button`, { hasText: "AUX" }).click();
+      const field = row(page, "Name in Home Assistant").locator("input");
+      await field.fill("Telly");
+      await field.blur();
+      await page.waitForFunction(() => window.hass.wsCalls.some((m) => m.type === "onkyo_eiscp/set_names"));
+      const [call] = await wsCalls(page, "onkyo_eiscp/set_names");
+      assert.equal(call.kind, "inputs");
+      assert.deepEqual(call.names["03"], { name: "Telly", hidden: false });
+      await page.waitForFunction(() => /On the receiver: AUX/.test(document.querySelector("onkyo-panel").shadowRoot.querySelector(".ilist").textContent));
+      assert.match(await page.locator(`${P} .ilist button`, { hasText: "Telly" }).innerText(), /Telly/);
+    }));
+
+  test("per-input settings write the configuration; Dirac Live is read only", () =>
+    using({}, async (page) => {
+      await go(page, "inputs", "inputs");
+      await page.locator(`${P} .ilist`).waitFor();
+      await page.locator(`${P} .ilist button`, { hasText: "Streaming" }).click();
+      await row(page, "Skip").locator("[role=switch]").waitFor();
+      await row(page, "Skip").locator("[role=switch]").click();
+      await page.waitForFunction(() => window.hass.ciWrites.length === 1);
+      assert.deepEqual((await ciWrites(page))[0], { code: "ISC", key: {}, changes: { ST: "001" } });
+      assert.match(await row(page, "Dirac Live").innerText(), /Slot 3/);
+      assert.equal(await row(page, "Dirac Live").locator("select, [role=switch]").count(), 0);
+      await row(page, "Digital filter").locator("button", { hasText: "Sharp" }).click();
+      await page.waitForFunction(() => window.hass.ciWrites.length === 2);
+      assert.deepEqual((await ciWrites(page))[1], { code: "AKC", key: { SL: "STB" }, changes: { DF: "001" } });
+    }));
+
+  test("on a phone the input page replaces the list, with a way back", () =>
+    using({ viewport: PHONE }, async (page) => {
+      await go(page, "inputs", "inputs");
+      await page.locator(`${P} .ilist`).waitFor();
+      await page.locator(`${P} .ilist button`).first().click();
+      assert.equal(await page.locator(`${P} .ilist`).count(), 0);
+      await page.locator(`${P} .back`).click();
+      assert.equal(await page.locator(`${P} .ilist`).count(), 1);
+    }));
+
+  test("listening mode groups are folded; renaming shows the receiver's name as a badge", () =>
+    using({}, async (page) => {
+      await go(page, "inputs", "modes");
+      await page.locator(`${P} .grp.modes`).first().waitFor();
+      assert.equal(await page.locator(`${P} .grp.modes.open`).count(), 0);
+      assert.match(await page.locator(`${P} .grp.modes`, { hasText: "Stereo" }).first().locator(".gh").innerText(), /6 modes/);
+      await page.locator(`${P} .grp.modes`, { hasText: "Surround" }).first().locator(".gh").click();
+      const name = page.locator(`${P} input[data-a=modename][data-v="82"]`);
+      await name.fill("Neural");
+      await name.blur();
+      await page.waitForFunction(() => window.hass.wsCalls.some((m) => m.type === "onkyo_eiscp/set_names"));
+      const [call] = await wsCalls(page, "onkyo_eiscp/set_names");
+      assert.equal(call.kind, "modes");
+      assert.equal(call.names["82"].name, "Neural");
+      await page.waitForFunction(() => /DTS Neural:X/.test(document.querySelector("onkyo-panel").shadowRoot.querySelector(".grp.modes.open .orig")?.textContent ?? ""));
+    }));
+});
+
+describe("video, zones and system", () => {
+  test("TV out and HDMI control write their fields", () =>
+    using({}, async (page) => {
+      await go(page, "video", "tv");
+      await row(page, "HDMI out").getByRole("button", { name: "Sub", exact: true }).click();
+      await page.waitForFunction(() => window.hass.ciWrites.length === 1);
+      assert.equal((await ciWrites(page))[0].code, "TOC");
+      assert.deepEqual((await ciWrites(page))[0].changes, { HO: "002" });
+      await go(page, "video", "hdmi");
+      await row(page, "ARC / eARC").locator("[role=switch]").click();
+      await page.waitForFunction(() => window.hass.ciWrites.length === 2);
+      assert.deepEqual((await ciWrites(page))[1], { code: "HDC", key: {}, changes: { AR: "001" } });
+    }));
+
+  test("a zone's volume percent uses the zone's own limit", () =>
+    using({}, async (page) => {
+      await go(page, "zones", "zones");
+      const max = page.locator(`${P} .grp`, { hasText: "Zone 2" }).locator(".row", { hasText: "Maximum volume" });
+      await max.getByRole("button", { name: "Limit", exact: true }).click();
+      await page.waitForFunction(() => window.hass.ciWrites.length === 1);
+      assert.deepEqual((await ciWrites(page))[0], { code: "MZC", key: { ZN: "002" }, changes: { MV: "080" } });
+      // This zone has no dB scale: its own units; 80 of its own 80 is 100 %.
+      assert.match(await max.locator("output").innerText(), /80 \/ 80 . 100 %/);
+    }));
+
+  test("volume: the receiver's own maximum and power-on volume show dB and percent; display REL is dB", () =>
+    using({}, async (page) => {
+      await go(page, "system", "volume");
+      await row(page, "Receiver maximum volume").waitFor();
+      assert.match(await row(page, "Receiver maximum volume").innerText(), /−5\.0 dB · 94 %/);
+      assert.match(await row(page, "Power-on volume").innerText(), /−20\.0 dB · 76 %/);
+      assert.equal(await row(page, "Volume display").locator("button[aria-pressed=true]").innerText(), "dB");
+      assert.deepEqual(await page.locator(`${P} .grp .hq`).count() > 0, true);
+    }));
+
+  test("the Home Assistant volume limit and the restore option are written as integration options", () =>
+    using({}, async (page) => {
+      await go(page, "system", "volume");
+      const slider = row(page, "Home Assistant volume limit").locator("input[type=range]");
+      await slider.waitFor();
+      await slider.fill("100");
+      await page.waitForFunction(() => window.hass.wsOptions.length === 1);
+      assert.deepEqual(await page.evaluate(() => window.hass.wsOptions[0].max_volume), 100);
+      await row(page, "Put volume back after power-on").locator("[role=switch]").click();
+      await page.waitForFunction(() => window.hass.wsOptions.length === 2);
+      assert.equal(await page.evaluate(() => window.hass.wsOptions[1].restore_volume), false);
+      assert.match(await row(page, "Home Assistant volume limit").locator("output").innerText(), /100 %/);
+    }));
+
+  test("power, Bluetooth, display and lock", () =>
+    using({}, async (page) => {
+      await go(page, "system", "power");
+      await row(page, "Auto standby").locator("[role=switch]").click();
+      await page.waitForFunction(() => window.hass.ciWrites.length === 1);
+      assert.deepEqual((await ciWrites(page))[0], { code: "APC", key: {}, changes: { AP: "001" } });
+      assert.match(await row(page, "Network standby").innerText(), /On/);
+      await go(page, "system", "bt");
+      await row(page, "Bluetooth transmitter").waitFor();
+      assert.equal(await row(page, "aptX HD").count(), 0, "only while the transmitter is on");
+      await go(page, "system", "display");
+      await row(page, "Dimmer").locator("button", { hasText: "Dim" }).first().click();
+      assert.equal((await calls(page)).at(-1).service, "select_option");
+      assert.match(await row(page, "Setup lock").innerText(), /Unlocked/);
     }));
 
   test("a non administrator reads the settings but cannot change them", () =>
     using({ admin: false }, async (page) => {
-      await ci(page).waitFor();
-      assert.match(await ci(page).innerText(), /Only an administrator/);
-      await openGroup(page, "Input assign");
-      const enabled = await group(page, "Input assign").locator("select:not([disabled]), [role=switch]:not([disabled])").count();
-      assert.equal(enabled, 0);
+      await go(page, "video", "tv");
+      await page.locator(`${P} .seg button`).first().waitFor();
+      assert.match(await page.locator(`${P} .note`).first().innerText(), /Only an administrator/);
+      assert.equal(await page.locator(`${P} .seg button:not([disabled])`).count(), 0);
     }));
 
-  test("an equalizer band has plain steps; zones follow the model", () =>
+  test("a refused value shows a message and the receiver's value", () =>
     using({}, async (page) => {
-      await openGroup(page, "Equalizer");
-      const eq = group(page, "Equalizer").locator(".cifamily", { hasText: "Manual equalizer" });
-      await eq.locator(".ciblock", { hasText: "Preset 1, Front" }).locator("[data-ci=block]").click();
-      const band = row(eq.locator(".ciblock", { hasText: "Preset 1, Front" }), "Band 1").locator("input");
-      await band.fill("2");
-      await band.blur();
-      await page.waitForFunction(() => window.hass.ciWrites.length === 1);
-      assert.deepEqual((await ciWrites(page))[0], { code: "EQC", key: { PS: "001", CH: "FRT" }, changes: { B1: "+02" } });
+      await go(page, "video", "tv");
+      await page.locator(`${P} .seg button`).first().waitFor();
+      await page.evaluate(() => {
+        const call = window.hass.callWS;
+        window.hass.callWS = async (m) => {
+          if (m.type === "onkyo_eiscp/ci_set") throw Object.assign(new Error("The receiver ignored the new value"), { code: "ci_not_applied" });
+          return call(m);
+        };
+        window.panel.hass = { ...window.hass };
+      });
+      await row(page, "Upscaling").locator("button", { hasText: "Auto" }).click();
+      await page.waitForFunction(() => window.toasts.length === 1);
+      await page.waitForFunction(() => [...document.querySelector("onkyo-panel").shadowRoot.querySelectorAll(".row")].some((r) => r.textContent.startsWith("Upscaling") && r.querySelector("[aria-pressed=true]")?.textContent === "Off"));
+    }));
+});
+
+describe("typing is not interrupted", () => {
+  test("a hass update while a name is typed does not drop the text", () =>
+    using({}, async (page) => {
+      await go(page, "inputs", "inputs");
+      await page.locator(`${P} .ilist`).waitFor();
+      await page.locator(`${P} .ilist button`, { hasText: "AUX" }).click();
+      const field = row(page, "Name in Home Assistant").locator("input");
+      await field.focus();
+      await field.pressSequentially("Tel");
+      await page.evaluate(() => window.hass.set({ signal: "dtsx" })); // an entity changes meanwhile
+      assert.equal(await field.inputValue(), "Tel");
     }));
 
-  test("nothing writes until a value changes, and a refused value shows a message", () =>
+  test("the name on the receiver cannot be emptied", () =>
     using({}, async (page) => {
-      await openGroup(page, "Power and volume");
-      assert.deepEqual(await ciWrites(page), []);
-      const apc = group(page, "Power and volume").locator(".cifamily", { hasText: "Auto standby" });
-      const field = row(apc, "Option ST").locator("input");
-      await field.fill("1000");
+      await go(page, "inputs", "inputs");
+      await page.locator(`${P} .ilist`).waitFor();
+      await page.locator(`${P} .ilist button`, { hasText: "AUX" }).click();
+      const field = row(page, "Name on the receiver").locator("input");
+      await field.fill("");
       await field.blur();
       await page.waitForFunction(() => window.toasts.length === 1);
       assert.deepEqual(await ciWrites(page), []);
-    }));
-
-  test("the phone shows the groups in one column", () =>
-    using({ viewport: PHONE }, async (page) => {
-      await openGroup(page, "Input assign");
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
-      const box = await ci(page).boundingBox();
-      assert.ok(box.width <= PHONE.width);
     }));
 });
