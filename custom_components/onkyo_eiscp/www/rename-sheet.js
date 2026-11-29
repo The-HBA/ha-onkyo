@@ -60,7 +60,7 @@ export async function openRenameSheet({ hass, deviceId, host, kind, currentInput
     "beforeend",
     `<div class="handle"></div><div class="dh"><h2 tabindex="-1">${isInputs ? "Rename inputs" : "Rename listening modes"}</h2>
       <button class="xbtn pr" data-x aria-label="Close">${icon("close")}</button></div>
-    <p class="dsub">Rename or hide. Empty uses the receiver's name.${isInputs ? " Drag to change the order." : " Each mode shows only when the signal allows it."}</p>
+    <p class="dsub">Rename or hide. Empty uses the receiver's name.${isInputs ? " Drag to change the order." : " Each mode shows only when the signal allows it: Straight Decode, for example, is offered with Dolby and DTS signals, not with PCM."}</p>
     <div class="db">${body}</div>
     <div class="df"><button class="lbtn pr" data-reset>Reset all</button><span class="sp"></span>
       <button class="lbtn pr" data-x>Cancel</button><button class="fbtn pr" data-save>Save</button></div>`,

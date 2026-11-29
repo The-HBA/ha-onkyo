@@ -84,6 +84,7 @@ class SimServer:
         udp: bool = False,
         power_on_delay: float = 0.0,
         power_on_quiet: float = 0.0,
+        late_volume: float = 0.0,
     ) -> None:
         """Remember the address; call ``start`` to listen (port 0 picks a free port).
 
@@ -91,6 +92,8 @@ class SimServer:
         TX-RZ50 pushes ``PWR01`` about 7.6 s after a power-on set and answers no query for about
         20 s: ``power_on_delay`` holds the power-on pushes back that many seconds and
         ``power_on_quiet`` leaves queries unanswered that many seconds after the set.
+        ``late_volume`` makes the power-on volume jump (``MVL7C``) land that many seconds after
+        the ``PWR01`` push instead of with it: until then the receiver still reads the old level.
         """
         self.receiver = receiver
         self.host = host
@@ -99,6 +102,7 @@ class SimServer:
         self.udp = udp
         self.power_on_delay = power_on_delay
         self.power_on_quiet = power_on_quiet
+        self.late_volume = late_volume
         self._server: asyncio.Server | None = None
         self._transport: asyncio.DatagramTransport | None = None
         self._connections: dict[asyncio.StreamWriter, str] = {}
@@ -164,15 +168,35 @@ class SimServer:
         if param == "QSTN" and loop.time() < self._quiet_until:
             return  # right after a power-on the receiver answers no query (pushes still come)
         was_on = self.receiver.powered
+        old_volume = self.receiver.values.get("MVL")
         result = self.receiver.handle(code, param)
         if code == "PWR" and not was_on and self.receiver.powered:
             self._quiet_until = loop.time() + self.power_on_quiet
+            if self.late_volume > 0 and old_volume is not None:
+                result = self._hold_back_volume(result, old_volume)
             if self.power_on_delay > 0:
                 task = loop.create_task(self._later(result, self.power_on_delay))
                 self._tasks.add(task)
                 task.add_done_callback(self._tasks.discard)
                 return
         self._send(result, to=writer)
+
+    def _hold_back_volume(self, result: Result, old_volume: str) -> Result:
+        """Keep the old volume for now; the power-on level is pushed ``late_volume`` s later."""
+        jumped = self.receiver.values["MVL"]
+        self.receiver.values["MVL"] = old_volume
+        loop = asyncio.get_running_loop()
+        task = loop.create_task(self._volume_lands(jumped))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        kept = [m for m in result.broadcast if not m.startswith("MVL")]
+        return Result(replies=result.replies, broadcast=kept)
+
+    async def _volume_lands(self, jumped: str) -> None:
+        await asyncio.sleep(self.late_volume)
+        if self.receiver.powered:
+            self.receiver.values["MVL"] = jumped
+            self._send(Result(broadcast=["MVL" + jumped]))
 
     async def _later(self, result: Result, delay: float) -> None:
         await asyncio.sleep(delay)

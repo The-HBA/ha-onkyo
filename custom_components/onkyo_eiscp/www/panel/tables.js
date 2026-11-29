@@ -26,7 +26,7 @@ export const OPTS = {
   mono: list(["001", "Left"], ["010", "Right"], ["011", "Both"]),
   thxsp: list(["000", "Under 0.3 m"], ["001", "0.3 to 1.2 m"], ["002", "Over 1.2 m"]),
 };
-export const DIRAC_LIVE = { "000": "Not set", "001": "Off", "002": "Slot 1", "003": "Slot 2", "004": "Slot 3" };
+export const DIRAC_LIVE = { "000": "Off", "001": "Off", "002": "Slot 1", "003": "Slot 2", "004": "Slot 3" };
 
 /** Where a speaker stands in the room view, its short name and the crossover group it is in. */
 export const SPEAKERS = [

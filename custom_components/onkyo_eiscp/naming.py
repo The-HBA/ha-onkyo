@@ -29,6 +29,10 @@ AUDIO_INFO: Final = "IFA"
 INPUT: Final = "SLI"
 #: Zone 2 and 3 source code that makes the zone follow the main zone ("Source").
 ZONE_FOLLOWS_MAIN: Final = "80"
+#: Modes the receiver names after the signal ("Dolby Atmos", "DTS:X"), with the words that name
+#: starts with. Any other code keeps the table name: the name in ``IFA`` lags a mode change by
+#: about a second and would show the old mode ("Dolby Audio - Surr" after choosing Stereo).
+SIGNAL_NAMED: Final = {"80": ("Dolby",), "82": ("DTS",), "40": ("DTS", "Dolby")}
 PCM: Final = "pcm"
 ATMOS: Final = "atmos"
 
@@ -89,17 +93,17 @@ def mode_name(
 ) -> str:
     """Return the name of one listening mode code.
 
-    In this order: the user's rename; the receiver's own name for the current mode when it is
-    not another code's table name (``80`` shows "Dolby Atmos" with an Atmos source); the table
-    name.
+    In this order: the user's rename; the receiver's own name for the current mode when the mode
+    is named after the signal and the name is not another code's table name (``80`` shows
+    "Dolby Atmos" with an Atmos source); the table name.
     """
     custom = _entry(options, CONF_LISTENING_MODES, code).get(CONF_NAME)
     if custom:
         return str(custom)
     table = table_mode_name(code)
-    if code == values.get(MODE):
+    if code == values.get(MODE) and code in SIGNAL_NAMED:
         shown = audio_info(values).listening_mode
-        if shown and (shown == table or shown not in _table_names()):
+        if shown and shown.startswith(SIGNAL_NAMED[code]) and shown not in _table_names() - {table}:
             return shown
     return table
 

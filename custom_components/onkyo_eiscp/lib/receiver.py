@@ -5,8 +5,10 @@ Everything the TX-RZ50 taught us is applied here so the integration does not rep
 - one connection per host, kept alive, reconnected with backoff;
 - listening mode sets wait until the receiver accepts them and are retried once;
 - settings that depend on the input or mode are read again after a change;
-- a code that answers ``N/A`` (or whose set was refused) is reported as unavailable;
-- the volume is put back after power-on (the receiver jumps to -20 dB).
+- a code that answers ``N/A`` is reported as unavailable; a refused set raises an error and the
+  code is asked again, so availability follows the receiver's own answer;
+- the volume is put back after power-on (the receiver jumps to -20 dB, sometimes seconds after
+  the ``PWR01`` push), and watched for a while so a late jump is corrected too.
 """
 
 from __future__ import annotations
@@ -53,6 +55,8 @@ MODE: Final = "LMD"
 STANDBY: Final = "00"
 ON: Final = "01"
 VOLUME_RETRIES: Final = 3
+ZONE_VOLUME: Final = {"ZPW": "ZVL", "PW3": "VL3"}
+"""Zone power code -> its volume code, which answers ``N/A`` while the zone is on (fixed output)."""
 CONNECT_TIMEOUT: Final = 5.0
 NEVER: Final = float("-inf")
 
@@ -74,6 +78,9 @@ class Timing:
     power_on_retries: tuple[float, ...] = (10.0, 20.0)
     """Seconds after the ``PWR01`` push at which codes that stayed silent are asked again."""
     volume_restore_delay: float = 3.0
+    volume_guard: float = 20.0
+    """After power-on the volume is read again and corrected for this many seconds."""
+    volume_guard_interval: float = 1.0
     query_timeout: float = 2.0
     read_back_delay: float = 0.3
     probe_spacing: float = 0.01
@@ -100,7 +107,6 @@ class Receiver:
         self._capabilities: Capabilities | None = None
         self._values: dict[str, str] = {}
         self._na: set[str] = set()
-        self._refused: set[tuple[str, str]] = set()
         self._refused_options: set[tuple[str, str, str]] = set()
         self._sets_in_flight: Counter[str] = Counter()
         self._listeners: list[Callable[[frozenset[str]], None]] = []
@@ -118,6 +124,8 @@ class Receiver:
         self._supervisor: asyncio.Task[None] | None = None
         self._keepalive: asyncio.Task[None] | None = None
         self._reread_task: asyncio.Task[None] | None = None
+        self._volume_task: asyncio.Task[None] | None = None
+        self._volume_wanted = ""
         self._power_tasks: list[asyncio.Task[None]] = []
         self._reread_wanted = False
         self._ci_lock = asyncio.Lock()
@@ -144,9 +152,8 @@ class Receiver:
 
     @property
     def unavailable(self) -> frozenset[str]:
-        """Codes that answered ``N/A``, and codes refused under the current listening mode."""
-        mode = self._values.get(MODE)
-        return frozenset(self._na | {code for code, at in self._refused if at == mode})
+        """Codes that answered ``N/A`` to a query or a push (a refused set does not count)."""
+        return frozenset(self._na)
 
     @property
     def refused_options(self) -> Mapping[str, frozenset[str]]:
@@ -215,7 +222,7 @@ class Receiver:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         self._tasks.clear()
-        self._supervisor = self._keepalive = self._reread_task = None
+        self._supervisor = self._keepalive = self._reread_task = self._volume_task = None
         self._power_tasks.clear()
         if self._client is not None:
             await self._client.close()
@@ -229,7 +236,6 @@ class Receiver:
     async def _connect_and_probe(self, client: EiscpClient) -> None:
         """Open the connection and read what it supports; one failure type for callers."""
         self._na.clear()
-        self._refused.clear()
         self._refused_options.clear()
         try:
             await client.connect(CONNECT_TIMEOUT)
@@ -253,9 +259,16 @@ class Receiver:
     async def set(self, code: str, param: str) -> str:
         """Set ``code`` and return the reply (or the read back).
 
-        Raises ``NotAvailableError`` when the receiver refuses (the code is then unavailable
-        under the current listening mode) and ``NoReplyError`` when it ignores the set.
+        Raises ``NotAvailableError`` when the receiver refuses (the stored value stays; the code
+        is asked again to see whether it is really unavailable) and ``NoReplyError`` when it
+        ignores the set. A volume set by a caller during the power-on volume watch becomes its
+        wanted level.
         """
+        if code == VOLUME and self._volume_task is not None and not self._volume_task.done():
+            self._volume_wanted = param  # the level the caller chose is the one to keep
+        return await self._set(code, param)
+
+    async def _set(self, code: str, param: str) -> str:
         command = COMMANDS.get(code)
         if command is not None and command.never_set:
             msg = f"{code} must not be set (side effects, or a status)"
@@ -273,18 +286,16 @@ class Receiver:
                 await asyncio.sleep(self.timing.mode_spacing)  # the receiver was still busy
                 reply = await self._send_set(client, code, param)
         except NotAvailableError:
-            mode = self._values.get(MODE, "")
             if _option_level(code):
-                self._refused_options.add((code, param, mode))
+                self._refused_options.add((code, param, self._values.get(MODE, "")))
+                self._mark(code)
             else:
-                self._refused.add((code, mode))
-            self._mark(code)
+                self._spawn(self._recheck((code,)))
             raise
         finally:
             self._sets_in_flight[code] -= 1
         mode = self._values.get(MODE, "")
-        if (code, mode) in self._refused or (code, param, mode) in self._refused_options:
-            self._refused.discard((code, mode))
+        if (code, param, mode) in self._refused_options:
             self._refused_options.discard((code, param, mode))
             self._mark(code)
         if code in AUDIO_CODES:
@@ -444,6 +455,8 @@ class Receiver:
             self._on_power(old, new)
         elif code in CONTEXT_CODES:
             self._schedule_reread()
+        elif code in ZONE_VOLUME:
+            self._spawn(self._recheck((ZONE_VOLUME[code],)))
 
     def _on_power(self, old: str | None, new: str) -> None:
         self._cancel_power_tasks()
@@ -457,12 +470,15 @@ class Receiver:
             self._reread_task.cancel()
         self._power_tasks.append(self._spawn(self._refresh_after_power_on()))
         if was_standby and self.restore_volume and self._standby_volume is not None:
-            self._power_tasks.append(self._spawn(self._put_volume_back(self._standby_volume)))
+            self._volume_task = self._spawn(self._put_volume_back(self._standby_volume))
 
     def _cancel_power_tasks(self) -> None:
         for task in self._power_tasks:
             task.cancel()
         self._power_tasks.clear()
+        if self._volume_task is not None:
+            self._volume_task.cancel()
+            self._volume_task = None
         self._reread_wanted = False
 
     def _remember_standby_volume(self) -> None:
@@ -591,25 +607,51 @@ class Receiver:
             )
             self._mark(ALL_CHANGED)
 
+    async def _recheck(self, codes: Iterable[str]) -> None:
+        """Ask for ``codes`` again soon: the answer (a value or ``N/A``) decides availability."""
+        await asyncio.sleep(self.timing.reread_delay)
+        await self._read(code for code in codes if code in self.capabilities.supported)
+
     async def _put_volume_back(self, volume: str) -> None:
-        """Set the old volume 3 s after ``PWR01`` (the receiver jumps to -20 dB at power-on)."""
-        await asyncio.sleep(self.timing.volume_restore_delay)
+        """Set the old volume after power-on and keep it there while the receiver settles.
+
+        The receiver jumps to -20 dB at power-on, and the jump can land after ``PWR01`` (seen at
+        more than 3 s), so the cached volume proves nothing: read it fresh and correct anything
+        above the wanted level for ``volume_guard`` seconds. A volume set through ``set`` in that
+        time becomes the wanted level.
+        """
+        timing = self.timing
         try:
-            wanted = int(volume, 16)
-            current = int(self._values.get(VOLUME, volume), 16)
+            int(volume, 16)
         except ValueError:
             return
-        if current <= wanted:
-            return
-        for _ in range(VOLUME_RETRIES):
+        self._volume_wanted = volume
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timing.volume_restore_delay + timing.volume_guard
+        await asyncio.sleep(timing.volume_restore_delay)
+        failed = False
+        while True:
+            wanted = self._volume_wanted
             try:
-                await self.set(VOLUME, volume)
-            except NoReplyError:
-                continue
-            except EiscpError:
-                return
-            return
-        _LOGGER.warning("could not put the volume back to %s after power-on", volume)
+                current = int(await self.query(VOLUME), 16)
+                too_loud = current > int(wanted, 16)
+            except EiscpError, ValueError:
+                too_loud = False  # silent right after power-on, or standby again: look again
+            if too_loud:
+                try:
+                    await self._set(VOLUME, wanted)
+                    failed = False
+                except NoReplyError:
+                    failed = True  # still settling: try again until the window ends
+                except EiscpError:
+                    return
+            if loop.time() + timing.volume_guard_interval > deadline:
+                break
+            await asyncio.sleep(timing.volume_guard_interval)
+        if failed:
+            _LOGGER.warning(
+                "could not put the volume back to %s after power-on", self._volume_wanted
+            )
 
     def _drop_stale_values(self) -> None:
         """After a reconnect, forget known codes that did not answer the new probe."""

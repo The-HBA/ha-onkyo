@@ -286,30 +286,27 @@ async def test_a_mode_set_that_is_ignored_twice_raises(sim: SimServer) -> None:
 # ----- availability ----------------------------------------------------------------------------
 
 
-async def test_a_refused_set_makes_the_code_unavailable_under_that_mode_only(
-    receiver: Receiver,
-) -> None:
-    changes = Changes(receiver)
+async def test_a_refused_set_keeps_the_value_and_the_code_available(receiver: Receiver) -> None:
+    assert receiver.values["MOT"] == "00"
     with pytest.raises(NotAvailableError):
         await receiver.set("MOT", "01")  # Music Optimizer works only in Stereo
-    assert "MOT" in receiver.unavailable
-    await poll(lambda: "MOT" in changes.codes())
-    changes.clear()
+    await asyncio.sleep(0.3)  # the code is asked again; the receiver answers a value
+    assert "MOT" not in receiver.unavailable
+    assert receiver.values["MOT"] == "00"
     await receiver.set("LMD", "00")  # Stereo
-    await poll(lambda: "MOT" not in receiver.unavailable)
-    await poll(lambda: "MOT" in changes.codes())  # entities hear that it came back
+    await poll(lambda: receiver.values["LMD"] == "00")
     assert await receiver.set("MOT", "01") == "01"
-    await receiver.set("LMD", "82")
-    await poll(lambda: "MOT" in receiver.unavailable)  # back in Neural:X: refused again, no retry
 
 
-async def test_a_successful_set_clears_an_old_refusal(receiver: Receiver) -> None:
-    receiver._refused.add(("TFR", receiver.values["LMD"]))
-    assert "TFR" in receiver.unavailable
-    changes = Changes(receiver)
-    await receiver.set("TFR", "BUP")
-    assert "TFR" not in receiver.unavailable
-    await poll(lambda: "TFR" in changes.codes())
+async def test_a_refused_set_asks_the_code_again_and_na_makes_it_unavailable(
+    sim: SimServer, receiver: Receiver
+) -> None:
+    """Availability comes from the receiver's answer, not from the refusal itself."""
+    sim.receiver.values["MOT"] = "N/A"  # the receiver now answers N/A to the query too
+    with pytest.raises(NotAvailableError):
+        await receiver.set("MOT", "01")
+    await poll(lambda: "MOT" in receiver.unavailable)
+    assert "MOT" not in receiver.values
 
 
 async def test_a_refused_set_is_remembered_for_that_mode_only(receiver: Receiver) -> None:
@@ -411,6 +408,66 @@ async def test_power_on_with_a_slow_receiver_still_ends_with_the_old_volume(sim:
         await library.stop()
 
 
+async def test_a_power_on_volume_that_lands_after_the_restore_is_corrected(sim: SimServer) -> None:
+    """The TX-RZ50 pushed MVL7C seconds after PWR01; the cached 4C hid it from the restore."""
+    sim.late_volume = 0.6
+    library = Receiver("127.0.0.1", sim.port, timing=FAST)
+    await library.start()
+    try:
+        await library.set("PWR", "00")
+        await poll(lambda: library.values["PWR"] == "00")
+        seen = Changes(library)
+        await library.set("PWR", "01")
+        await poll(lambda: library.values["PWR"] == "01")
+        await asyncio.sleep(0.4)  # the restore delay has passed and nothing was above 4C yet
+        assert library.values["MVL"] == "4C"
+        assert sim.receiver.values["MVL"] == "4C"
+        await poll(lambda: library.values["MVL"] == "7C", seconds=3)  # the late jump arrives
+        await poll(lambda: sim.receiver.values["MVL"] == "4C", seconds=3)  # and is set back
+        await poll(lambda: library.values["MVL"] == "4C")
+        assert "MVL" in seen.codes()
+    finally:
+        await library.stop()
+
+
+async def test_a_volume_set_by_the_caller_becomes_the_wanted_level(sim: SimServer) -> None:
+    """Turn on, then set the volume at once: the late jump to 7C must still be corrected."""
+    sim.late_volume = 0.6
+    library = Receiver("127.0.0.1", sim.port, timing=FAST)
+    await library.start()
+    try:
+        await library.set("PWR", "00")
+        await poll(lambda: library.values["PWR"] == "00")
+        await library.set("PWR", "01")
+        await poll(lambda: library.values["PWR"] == "01")
+        await asyncio.sleep(0.3)
+        await library.set("MVL", "50")  # the user picked a level
+        await poll(lambda: sim.receiver.values["MVL"] == "50")
+        await asyncio.sleep(1.0)  # the late jump landed (0.6 s) and was lowered to the user's level
+        assert sim.receiver.values["MVL"] == "50"
+        assert library.values["MVL"] == "50"
+    finally:
+        await library.stop()
+
+
+async def test_the_power_on_volume_watch_ends_after_its_window(sim: SimServer) -> None:
+    sim.late_volume = 1.2
+    timing = replace(FAST, volume_guard=0.5)
+    library = Receiver("127.0.0.1", sim.port, timing=timing)
+    await library.start()
+    try:
+        await library.set("PWR", "00")
+        await poll(lambda: library.values["PWR"] == "00")
+        await library.set("PWR", "01")
+        await poll(lambda: library.values["PWR"] == "01")
+        await asyncio.sleep(1.8)
+        assert sim.receiver.values["MVL"] == "7C"  # after the window nothing is corrected
+        assert library._volume_task is not None
+        assert library._volume_task.done()
+    finally:
+        await library.stop()
+
+
 async def test_the_volume_stays_when_restoring_is_off(sim: SimServer) -> None:
     library = Receiver("127.0.0.1", sim.port, restore_volume=False, timing=FAST)
     await library.start()
@@ -462,30 +519,40 @@ async def test_power_off_cancels_the_power_on_work(receiver: Receiver) -> None:
     assert not receiver._power_tasks
 
 
-async def test_the_volume_put_back_gives_up_quietly(
+async def test_the_volume_put_back_keeps_trying_then_warns_once(
     receiver: Receiver, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    receiver._on_message(_message("MVL", "7C"))
+    receiver.timing = replace(FAST, volume_guard=0.3)
     calls: list[str] = []
 
     async def no_reply(code: str, param: str) -> str:
         calls.append(code + param)
         raise NoReplyError(code, param)
 
-    monkeypatch.setattr(receiver, "set", no_reply)
+    async def too_loud(code: str) -> str:
+        return "7C"
+
+    monkeypatch.setattr(receiver, "_set", no_reply)
+    monkeypatch.setattr(receiver, "query", too_loud)
     with caplog.at_level(logging.WARNING):
         await receiver._put_volume_back("4C")
-    assert calls == ["MVL4C"] * 3
-    assert "could not put the volume back" in caplog.text
+    assert len(calls) > 3  # it kept trying for the whole window
+    assert set(calls) == {"MVL4C"}
+    assert caplog.text.count("could not put the volume back") == 1
 
     async def refused(code: str, param: str) -> str:
         raise NotAvailableError(code, param)
 
-    monkeypatch.setattr(receiver, "set", refused)
+    calls.clear()
+    monkeypatch.setattr(receiver, "_set", refused)
     await receiver._put_volume_back("4C")  # any other library error ends it at once
     await receiver._put_volume_back("ZZ")  # not a hex volume
-    receiver._values.pop("MVL")
-    await receiver._put_volume_back("4C")  # no current volume known: assume it is fine
+
+    async def silent(code: str) -> str:
+        raise NoReplyError(code, "QSTN")
+
+    monkeypatch.setattr(receiver, "query", silent)
+    await receiver._put_volume_back("4C")  # no answer for the whole watch: nothing to correct
 
 
 async def test_a_new_capability_found_after_power_on_is_reported(receiver: Receiver) -> None:
@@ -626,10 +693,10 @@ async def test_a_refused_option_does_not_make_the_whole_code_unavailable(
     assert "03" not in receiver.refused_options["LTN"]
 
 
-async def test_a_switch_refusal_is_still_code_level(receiver: Receiver) -> None:
+async def test_a_switch_refusal_is_not_an_option_refusal(receiver: Receiver) -> None:
     with pytest.raises(NotAvailableError):
         await receiver.set("MOT", "01")
-    assert "MOT" in receiver.unavailable
+    assert "MOT" not in receiver.unavailable  # the receiver still answers its value
     assert "MOT" not in receiver.refused_options
 
 
@@ -686,3 +753,16 @@ async def test_a_change_during_the_power_on_work_is_read_again_at_its_end(
         await poll(lambda: library.values.get("SWL") == "-1E")
     finally:
         await library.stop()
+
+
+async def test_the_zone_volume_is_asked_again_when_the_zone_power_changes(
+    receiver: Receiver,
+) -> None:
+    """ZVL answers N/A while zone 2 is on (fixed output) and a level when it is off."""
+    assert "ZVL" in receiver.values
+    await receiver.set("ZPW", "01")
+    await poll(lambda: "ZVL" in receiver.unavailable)
+    assert "ZVL" not in receiver.values
+    await receiver.set("ZPW", "00")
+    await poll(lambda: "ZVL" not in receiver.unavailable)
+    assert "ZVL" in receiver.values

@@ -103,7 +103,7 @@ class Receiver:
 
     # ----- queries --------------------------------------------------------------------------
 
-    def _answer(self, code: str) -> str | None:
+    def _answer(self, code: str) -> str | None:  # noqa: PLR0911
         if not self.powered and code in self.fixture.standby:
             return self.fixture.standby[code]
         if code == "FLD":
@@ -114,6 +114,8 @@ class Receiver:
             return self._ifv()
         if code == "NRI":
             return self.fixture.nri
+        if code == "ZVL" and self.values.get("ZPW") == "01":
+            return NA  # zone 2 has a fixed output level while it is on (TX-RZ50)
         return self.values.get(code)
 
     def _display(self) -> str:

@@ -31,6 +31,18 @@ def test_mode_name_prefers_rename_then_receiver_name_then_table() -> None:
     assert naming.mode_name({}, {}, "ZZ") == "ZZ"
 
 
+def test_a_stale_receiver_name_never_names_another_mode() -> None:
+    """IFA lags a mode change: right after Stereo (00) it still names the old Dolby mode."""
+    stale = {"LMD": "00", "IFA": "HDMI 1,PCM,48 kHz,2 ch,Dolby Audio - Surr,2 ch"}
+    assert naming.mode_name({}, stale, "00") == "Stereo"
+    # while the mode that the receiver names after the signal keeps that name
+    dolby = {"LMD": "80", "IFA": "HDMI 1,Dolby Digital,48 kHz,5.1 ch,Dolby Audio - Surr,5.1 ch"}
+    assert naming.mode_name({}, dolby, "80") == "Dolby Audio - Surr"
+    # and a name of another vendor's family is not trusted for it either
+    other = {"LMD": "80", "IFA": "HDMI 1,DTS-HD,48 kHz,5.1 ch,DTS-HD,5.1 ch"}
+    assert naming.mode_name({}, other, "80") == "Dolby Surround"
+
+
 @pytest.mark.parametrize(
     ("ifa", "group"),
     [

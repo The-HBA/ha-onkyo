@@ -171,3 +171,36 @@ def test_the_simulator_clock_runs_faster_than_real_time() -> None:
     time.sleep(0.05)
     assert fast_clock() - first >= 0.05 * SPEED * 0.8
     assert isinstance(SimServer, type)
+
+
+# ----- zone 2 volume, late power-on volume -----------------------------------------------------
+
+
+def test_zone_2_volume_answers_na_while_the_zone_is_on(sim_receiver: Receiver) -> None:
+    assert value(sim_receiver, "ZVL") == "50"
+    sim_receiver.handle("ZPW", "01")
+    assert value(sim_receiver, "ZVL") == "N/A"
+    sim_receiver.handle("ZPW", "00")
+    assert value(sim_receiver, "ZVL") == "50"
+
+
+async def test_a_late_volume_jump_is_pushed_after_the_power_on_burst() -> None:
+    sim = make_sim(late_volume=0.2)
+    await sim.start()
+    try:
+        client = EiscpClient("127.0.0.1", sim.port)
+        await client.connect(2.0)
+        seen: list[str] = []
+        client.add_listener(lambda message: seen.append(message.code + message.param))
+        await client.set("PWR", "00", 1.0)
+        await client.set("PWR", "01", 1.0)
+        await asyncio.sleep(0.05)
+        assert "PWR01" in seen
+        assert not [m for m in seen if m.startswith("MVL")]
+        assert await client.query("MVL", 1.0) == "4C"  # still the old level
+        await asyncio.sleep(0.3)
+        assert "MVL7C" in seen
+        assert await client.query("MVL", 1.0) == "7C"
+        await client.close()
+    finally:
+        await sim.stop()

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.1
+
+Fixes from a live check on a TX-RZ50.
+
+- The volume is put back after power-on even when the receiver jumps to -20 dB late. For about 20 seconds after power-on the volume is read again, and anything above the old level (or the level you set in Home Assistant in that time) is lowered again. Before, the receiver could stay 11 dB louder than before power-off.
+- A refused write (Center level, Dialog level, Music Optimizer in some modes) shows "The receiver does not allow this right now" and the entity keeps its value. Before, the entity went unavailable until a reload. Whether an entity is available now follows what the receiver answers when asked.
+- Zone 2 volume follows the receiver's answer: it is hidden while zone 2 is on (fixed output level) and comes back when it is off.
+- The listening mode name no longer shows the previous mode for a moment after a change.
+- No Subwoofer 2 level entity is created while the receiver says there is no second subwoofer; an old empty one is removed.
+- The listening mode list says that Straight Decode is offered with Dolby and DTS signals, not with PCM.
+- The sidebar page shows Dirac Live "Off" for an input where the receiver turns it off.
+- The device lookup in the websocket commands no longer uses a Home Assistant property that stops working in 2027.10.
+
 ## 0.1.0
 
 First release. It is the 0.1.4-beta code with the version set to 0.1.0, so HACS and the card show a plain version number. Everything listed under the beta versions below is in it.

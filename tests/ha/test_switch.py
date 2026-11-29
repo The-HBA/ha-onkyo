@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from homeassistant.components.media_player import ATTR_SOUND_MODE, SERVICE_SELECT_SOUND_MODE
 from homeassistant.components.media_player import DOMAIN as MEDIA_PLAYER
@@ -42,9 +44,11 @@ async def test_music_optimizer_only_in_stereo(hass: HomeAssistant, entry: MockCo
     await setup(hass, entry)
     entity = entity_id(hass, SWITCH, "music_optimizer")
     # The simulated receiver starts in DTS Neural:X, where MOT is refused.
-    with pytest.raises(HomeAssistantError):
+    with pytest.raises(HomeAssistantError) as raised:
         await call(hass, SERVICE_TURN_ON, entity)
-    await wait_state(hass, entity, STATE_UNAVAILABLE)
+    assert raised.value.translation_key == "not_available"
+    await asyncio.sleep(0.4)
+    assert hass.states.get(entity).state == STATE_OFF  # type: ignore[union-attr]  # keeps its value
     await hass.services.async_call(
         MEDIA_PLAYER,
         SERVICE_SELECT_SOUND_MODE,
@@ -65,21 +69,3 @@ async def test_switches_follow_power(hass: HomeAssistant, entry: MockConfigEntry
         MEDIA_PLAYER, "turn_off", {ATTR_ENTITY_ID: PLAYER}, blocking=True
     )
     await wait_state(hass, entity, STATE_UNAVAILABLE)
-
-
-async def test_music_optimizer_refusal_is_remembered_per_mode(
-    hass: HomeAssistant, entry: MockConfigEntry
-) -> None:
-    await setup(hass, entry)
-    entity = entity_id(hass, SWITCH, "music_optimizer")
-    with pytest.raises(HomeAssistantError):
-        await call(hass, SERVICE_TURN_ON, entity)
-    await wait_state(hass, entity, STATE_UNAVAILABLE)
-    for mode in ("Stereo", "DTS Neural:X"):
-        await hass.services.async_call(
-            MEDIA_PLAYER,
-            SERVICE_SELECT_SOUND_MODE,
-            {ATTR_ENTITY_ID: PLAYER, ATTR_SOUND_MODE: mode},
-            blocking=True,
-        )
-        await wait_state(hass, entity, STATE_OFF if mode == "Stereo" else STATE_UNAVAILABLE)

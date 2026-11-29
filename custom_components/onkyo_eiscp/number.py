@@ -7,7 +7,9 @@ from typing import TYPE_CHECKING
 
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.const import EntityCategory, UnitOfTime
+from homeassistant.helpers import entity_registry as er
 
+from .const import DOMAIN, ZONE_MAIN
 from .lib import COMMANDS
 from .lib.codecs import Tone, TonePart, encode
 from .lib.commands import Value
@@ -35,11 +37,13 @@ class NumberRow:
     code: str
     category: EntityCategory | None = None
     enabled_default: bool = True
+    skip_when_na: bool = False
+    """Do not create it while the receiver is on and answers ``N/A`` (the speaker is not there)."""
 
 
 ROWS = (
     NumberRow("subwoofer_level", "SWL"),
-    NumberRow("subwoofer2_level", "SW2", enabled_default=False),
+    NumberRow("subwoofer2_level", "SW2", enabled_default=False, skip_when_na=True),
     NumberRow("center_level", "CTL"),
     NumberRow("vocal_enhancer", "VOC"),
     NumberRow("dialog_level", "DLC"),
@@ -49,16 +53,29 @@ ROWS = (
 
 
 async def async_setup_entry(
-    hass: HomeAssistant,  # noqa: ARG001
+    hass: HomeAssistant,
     entry: OnkyoConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add the numbers whose code the receiver answered."""
     coordinator = entry.runtime_data
-    supported = coordinator.data.capabilities.supported
-    entities: list[OnkyoSetting] = [
-        OnkyoNumber(coordinator, row) for row in ROWS if row.code in supported
-    ]
+    data = coordinator.data
+    supported = data.capabilities.supported
+    # Standby answers N/A for most codes, so only an answer from a receiver that is on counts.
+    on = data.values.get("PWR") == "01"
+    registry = er.async_get(hass)
+    mac = data.capabilities.mac.lower()
+    entities: list[OnkyoSetting] = []
+    for row in ROWS:
+        if row.code not in supported:
+            continue
+        if row.skip_when_na and on and row.code in data.unavailable:
+            # no speaker there: do not leave an entity without a state in the registry
+            unique_id = f"{mac}-{ZONE_MAIN}-{row.key}"
+            if entity_id := registry.async_get_entity_id("number", DOMAIN, unique_id):
+                registry.async_remove(entity_id)
+            continue
+        entities.append(OnkyoNumber(coordinator, row))
     if TONE in supported:
         entities.extend(OnkyoToneNumber(coordinator, side) for side in ("bass", "treble"))
     async_add_entities(entities)

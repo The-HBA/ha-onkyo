@@ -383,6 +383,17 @@ describe("inputs and listening modes", () => {
       assert.deepEqual((await ciWrites(page))[1], { code: "AKC", key: { SL: "STB" }, changes: { DF: "001" } });
     }));
 
+  test("an input where Dirac Live is 000 reads Off, not Not set", () =>
+    using({}, async (page) => {
+      await go(page, "inputs", "inputs");
+      await page.locator(`${P} .ilist`).waitFor();
+      await page.locator(`${P} .ilist button`, { hasText: "PS5" }).click();
+      await row(page, "Dirac Live").waitFor();
+      const text = await row(page, "Dirac Live").innerText();
+      assert.match(text, /Off/);
+      assert.doesNotMatch(text, /Not set/);
+    }));
+
   test("on a phone the input page replaces the list, with a way back", () =>
     using({ viewport: PHONE }, async (page) => {
       await go(page, "inputs", "inputs");

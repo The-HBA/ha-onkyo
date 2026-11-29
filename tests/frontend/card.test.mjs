@@ -323,6 +323,7 @@ describe("edit names (RULES.md 14)", () => {
       assert.equal(await sheet.locator("h2").innerText(), "Rename listening modes");
       assert.deepEqual(await sheet.locator(".rsec").allInnerTexts(), ["Stereo", "Surround", "THX", "Sound fields"]);
       assert.equal(await sheet.locator(".hnd").count(), 0);
+      assert.match(await sheet.locator(".dsub").innerText(), /Straight Decode.*not with PCM/);
       await sheet.locator(".rshow[data-c='08']").click();
       await sheet.locator("[data-save]").click();
       await page.waitForFunction(() => window.toasts.includes("Listening modes saved"));

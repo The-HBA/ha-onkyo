@@ -116,7 +116,7 @@ def _entry(hass: HomeAssistant, msg: dict[str, Any]) -> OnkyoConfigEntry:
     entry_id: str | None = msg.get(ATTR_ENTRY_ID)
     if (device_id := msg.get(ATTR_DEVICE_ID)) is not None:
         device = dr.async_get(hass).async_get(device_id)
-        candidates = device.config_entries if device else set()
+        candidates = _device_entry_ids(device)
         entry_id = next(
             (
                 candidate
@@ -130,6 +130,19 @@ def _entry(hass: HomeAssistant, msg: dict[str, Any]) -> OnkyoConfigEntry:
     if entry is None or entry.domain != DOMAIN or entry.state is not ConfigEntryState.LOADED:
         raise NamesError(ERR_RECEIVER_NOT_FOUND, "No loaded receiver matches")
     return entry
+
+
+def _device_entry_ids(device: dr.DeviceEntry | dr.ChildDeviceEntry | None) -> set[str]:
+    """Return the config entries of a device without the property Home Assistant retires.
+
+    A device belongs to one config entry (``config_entry_id``); ``config_entries`` is deprecated
+    and stops working in Home Assistant 2027.10. Older releases only have ``config_entries``.
+    """
+    if device is None:
+        return set()
+    if (entry_id := getattr(device, "config_entry_id", None)) is not None:
+        return {entry_id}
+    return set(device.config_entries)
 
 
 def _device_id(hass: HomeAssistant, entry: OnkyoConfigEntry, caps: Capabilities) -> str | None:

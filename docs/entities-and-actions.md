@@ -15,7 +15,7 @@ Built and checked on an Onkyo TX-RZ50. Other Onkyo, Pioneer and Integra network 
 | Sensor | Audio input, video input, temperature, front display (diagnostic, off by default) |
 | Remote | On-screen menu keys through `remote.send_command` |
 
-Entities that a model does not support are not created. A setting the receiver refuses in the current state (for example a listening mode the signal does not allow) shows as unavailable.
+Entities that a model does not support are not created. A setting the receiver answers "not available" for shows as unavailable. A write the receiver refuses (Music Optimizer outside Stereo, for example) raises "The receiver does not allow this right now" and the entity keeps its value.
 
 Inputs and listening modes use the receiver's own names, one entry each. You can rename, hide and order them.
 

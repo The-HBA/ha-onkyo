@@ -2,11 +2,11 @@
 
 A Home Assistant integration for Onkyo network receivers (and Pioneer and Integra models that use the same eISCP protocol). It is local only: it talks to the receiver on your network, with no cloud and no accounts.
 
-Status: 0.1.0. Built and checked on an Onkyo TX-RZ50. Other models are meant to work (the integration reads what the receiver supports) and are not tested yet.
+Status: 0.1.1. Built and checked on an Onkyo TX-RZ50. Other models are meant to work (the integration reads what the receiver supports) and are not tested yet.
 
 Parts of this project were written with AI-assisted tooling.
 
-## What works in 0.1.0
+## What works in 0.1.1
 
 | Area | What you get |
 |---|---|

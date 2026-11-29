@@ -9,6 +9,7 @@ from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
+from custom_components.onkyo_eiscp import websocket
 from custom_components.onkyo_eiscp.const import (
     CONF_INPUT_ORDER,
     CONF_INPUTS,
@@ -123,6 +124,38 @@ async def test_card_info_by_device_id(
     )
     assert reply["success"]
     assert reply["result"]["entry_id"] == entry.entry_id
+
+
+def test_the_device_lookup_does_not_touch_the_retired_config_entries_property() -> None:
+    class Device:
+        config_entry_id = "abc"
+
+        @property
+        def config_entries(self) -> set[str]:
+            msg = "deprecated in Home Assistant 2027.10"
+            raise AssertionError(msg)
+
+    assert websocket._device_entry_ids(Device()) == {"abc"}  # type: ignore[arg-type]
+    assert websocket._device_entry_ids(None) == set()
+
+    class OldDevice:
+        config_entries = frozenset({"one"})
+
+    assert websocket._device_entry_ids(OldDevice()) == {"one"}  # type: ignore[arg-type]
+
+
+async def test_card_info_lists_straight_decode_which_pcm_does_not_offer(
+    hass: HomeAssistant, entry: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    """The card's edit list holds every mode; the player offers only what the signal allows."""
+    await setup(hass, entry)
+    reply = await _ask(
+        hass, hass_ws_client, {"type": "onkyo_eiscp/card_info", "entry_id": entry.entry_id}
+    )
+    assert "40" in [mode["code"] for mode in reply["result"]["listening_modes"]]
+    state = hass.states.get("media_player.onkyo_tx_rz50")
+    assert state is not None
+    assert "40" not in state.attributes["sound_mode_codes"]  # a PCM signal: filtered, not lost
 
 
 async def test_card_info_for_an_unknown_receiver(

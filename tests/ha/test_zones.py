@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -155,24 +156,32 @@ async def test_zone_volume_when_zvl_holds_a_value(
             sent.assert_called_with("ZVL", param)
 
 
-async def test_zone_volume_goes_away_when_the_receiver_refuses_it(
+async def test_zone_volume_follows_the_zvl_answer_both_ways(
     hass: HomeAssistant, entry: MockConfigEntry
 ) -> None:
     """The simulator answers N/A to ZVL while zone 2 is on, as the TX-RZ50 does."""
     await setup(hass, entry)
+    volume = MediaPlayerEntityFeature.VOLUME_SET
+
+    async def features() -> int:
+        await hass.async_block_till_done()
+        return hass.states.get(ZONE2).attributes[ATTR_SUPPORTED_FEATURES]  # type: ignore[union-attr]
+
+    async def wait_volume(*, present: bool) -> None:
+        async with asyncio.timeout(5):
+            while bool(await features() & volume) is not present:  # noqa: ASYNC110
+                await asyncio.sleep(0.02)
+
+    await wait_volume(present=True)  # zone 2 is off and answers a level
     await hass.services.async_call(
         MEDIA_PLAYER, SERVICE_TURN_ON, {ATTR_ENTITY_ID: ZONE2}, blocking=True
     )
     await wait_state(hass, ZONE2, STATE_ON)
-    with pytest.raises(HomeAssistantError) as raised:
-        await hass.services.async_call(
-            MEDIA_PLAYER,
-            SERVICE_VOLUME_SET,
-            {ATTR_ENTITY_ID: ZONE2, ATTR_MEDIA_VOLUME_LEVEL: 0.3},
-            blocking=True,
-        )
-    assert raised.value.translation_key == "not_available"
-    await hass.async_block_till_done()
-    attributes = hass.states.get(ZONE2).attributes  # type: ignore[union-attr]
-    assert not attributes[ATTR_SUPPORTED_FEATURES] & MediaPlayerEntityFeature.VOLUME_SET
-    assert "volume_level" not in attributes
+    await wait_volume(present=False)  # nothing asked ZVL again by hand: the power change did
+    assert "volume_db" not in hass.states.get(ZONE2).attributes  # type: ignore[union-attr]
+    await hass.services.async_call(
+        MEDIA_PLAYER, SERVICE_TURN_OFF, {ATTR_ENTITY_ID: ZONE2}, blocking=True
+    )
+    await wait_state(hass, ZONE2, STATE_OFF)
+    await wait_volume(present=True)
+    assert "volume_db" in hass.states.get(ZONE2).attributes  # type: ignore[union-attr]
