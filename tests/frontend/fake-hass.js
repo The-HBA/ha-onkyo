@@ -252,7 +252,7 @@ export function makeHass({ model = "rz50", power = "on", signal = "atmos", admin
     entry_id: "entry1",
     device_id: DEVICE_ID,
     model: spec.label.replace("Onkyo ", ""),
-    version: "0.1.4-beta",
+    version: "0.1.0",
     zones: spec.zones,
     volume_max: Math.min(spec.volumeMax, rx.options.max_volume ?? spec.volumeMax),
     volume_top: spec.volumeMax,

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0
+
+First release. It is the 0.1.4-beta code with the version set to 0.1.0, so HACS and the card show a plain version number. Everything listed under the beta versions below is in it.
+
 ## 0.1.4-beta
 
 Layout polish on the sidebar page.
