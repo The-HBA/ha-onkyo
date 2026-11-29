@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2
+
+Fixes from a second live check.
+
+- A command sent while the receiver is still starting (turn on and set the volume together, or the volume right after turn on) no longer reports "The receiver did not answer" when it takes effect. It now waits up to 15 seconds for the new value to show.
+- The option "Put the volume back after power on" now says it only lowers the volume. If the receiver comes up quieter than before, it is left as it is. The integration never switches the receiver on or off by itself, not at start-up either.
+
 ## 0.1.1
 
 Fixes from a live check on a TX-RZ50.

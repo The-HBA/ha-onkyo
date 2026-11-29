@@ -81,6 +81,10 @@ class Timing:
     volume_guard: float = 20.0
     """After power-on the volume is read again and corrected for this many seconds."""
     volume_guard_interval: float = 1.0
+    boot_window: float = 30.0
+    """After a power-on set, the receiver answers sets late for about this long."""
+    boot_wait: float = 15.0
+    """A set that got no answer inside the boot window waits this long for the value to appear."""
     query_timeout: float = 2.0
     read_back_delay: float = 0.3
     probe_spacing: float = 0.01
@@ -126,6 +130,7 @@ class Receiver:
         self._reread_task: asyncio.Task[None] | None = None
         self._volume_task: asyncio.Task[None] | None = None
         self._volume_wanted = ""
+        self._booting_until = NEVER
         self._power_tasks: list[asyncio.Task[None]] = []
         self._reread_wanted = False
         self._ci_lock = asyncio.Lock()
@@ -261,12 +266,34 @@ class Receiver:
 
         Raises ``NotAvailableError`` when the receiver refuses (the stored value stays; the code
         is asked again to see whether it is really unavailable) and ``NoReplyError`` when it
-        ignores the set. A volume set by a caller during the power-on volume watch becomes its
-        wanted level.
+        ignores the set. Right after a power-on a set that got no answer waits for its value to
+        show before it fails. A volume set by a caller during the power-on volume watch becomes
+        its wanted level.
         """
         if code == VOLUME and self._volume_task is not None and not self._volume_task.done():
             self._volume_wanted = param  # the level the caller chose is the one to keep
-        return await self._set(code, param)
+        loop = asyncio.get_running_loop()
+        if code == POWER and param in {ON, "TG"}:
+            self._booting_until = loop.time() + self.timing.boot_window
+        try:
+            return await self._set(code, param)
+        except NoReplyError:
+            if loop.time() > self._booting_until:
+                raise
+            return await self._wait_for_value(code, param)
+
+    async def _wait_for_value(self, code: str, param: str) -> str:
+        """While the receiver boots it answers late but applies the set: wait for the value.
+
+        Raises ``NoReplyError`` when the value does not show within ``boot_wait`` seconds.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.timing.boot_wait
+        while loop.time() < deadline:
+            if self._values.get(code) == param.upper() or self._values.get(code) == param:
+                return param
+            await asyncio.sleep(0.05)
+        raise NoReplyError(code, param)
 
     async def _set(self, code: str, param: str) -> str:
         command = COMMANDS.get(code)

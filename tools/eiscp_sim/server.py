@@ -85,6 +85,7 @@ class SimServer:
         power_on_delay: float = 0.0,
         power_on_quiet: float = 0.0,
         late_volume: float = 0.0,
+        late_sets: bool = False,
     ) -> None:
         """Remember the address; call ``start`` to listen (port 0 picks a free port).
 
@@ -94,6 +95,8 @@ class SimServer:
         ``power_on_quiet`` leaves queries unanswered that many seconds after the set.
         ``late_volume`` makes the power-on volume jump (``MVL7C``) land that many seconds after
         the ``PWR01`` push instead of with it: until then the receiver still reads the old level.
+        ``late_sets`` applies a set sent during the quiet time but pushes its result only when
+        the quiet time ends, so the sender gets no answer in time (as right after a power-on).
         """
         self.receiver = receiver
         self.host = host
@@ -103,6 +106,7 @@ class SimServer:
         self.power_on_delay = power_on_delay
         self.power_on_quiet = power_on_quiet
         self.late_volume = late_volume
+        self.late_sets = late_sets
         self._server: asyncio.Server | None = None
         self._transport: asyncio.DatagramTransport | None = None
         self._connections: dict[asyncio.StreamWriter, str] = {}
@@ -168,6 +172,13 @@ class SimServer:
         if param == "QSTN" and loop.time() < self._quiet_until:
             return  # right after a power-on the receiver answers no query (pushes still come)
         was_on = self.receiver.powered
+        if self.late_sets and param != "QSTN" and code != "PWR" and loop.time() < self._quiet_until:
+            task = loop.create_task(
+                self._later(self.receiver.handle(code, param), self._quiet_until - loop.time())
+            )
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+            return
         old_volume = self.receiver.values.get("MVL")
         result = self.receiver.handle(code, param)
         if code == "PWR" and not was_on and self.receiver.powered:

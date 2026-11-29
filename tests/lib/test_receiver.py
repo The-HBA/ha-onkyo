@@ -396,8 +396,7 @@ async def test_power_on_with_a_slow_receiver_still_ends_with_the_old_volume(sim:
         await library.set("PWR", "00")
         await poll(lambda: library.values["PWR"] == "00")
         changes = Changes(library)
-        with pytest.raises(NoReplyError):  # the set echoes only through the delayed push
-            await library.set("PWR", "01")
+        assert await library.set("PWR", "01") == "01"  # the echo is the delayed push
         await poll(lambda: library.values["PWR"] == "01", seconds=3)
         await poll(lambda: sim.receiver.values["MVL"] == "4C", seconds=3)
         await poll(lambda: library.values["MVL"] == "4C", seconds=3)
@@ -466,6 +465,57 @@ async def test_the_power_on_volume_watch_ends_after_its_window(sim: SimServer) -
         assert library._volume_task.done()
     finally:
         await library.stop()
+
+
+async def test_a_set_sent_while_the_receiver_boots_succeeds_when_it_takes_effect(
+    sim: SimServer,
+) -> None:
+    sim.power_on_quiet = 0.8
+    sim.late_sets = True
+    timing = replace(FAST, boot_window=3.0, boot_wait=3.0, volume_restore_delay=5.0)
+    library = Receiver("127.0.0.1", sim.port, timing=timing)
+    await library.start()
+    try:
+        await library.set("PWR", "00")
+        await poll(lambda: library.values["PWR"] == "00")
+        await library.set("PWR", "01")
+        await poll(lambda: library.values["PWR"] == "01")
+        assert await library.set("MVL", "50") == "50"  # no answer in 0.3 s, but it applied
+        assert library.values["MVL"] == "50"
+    finally:
+        await library.stop()
+
+
+async def test_a_set_that_never_takes_effect_still_fails_after_the_boot_wait(
+    sim: SimServer,
+) -> None:
+    timing = replace(FAST, boot_window=3.0, boot_wait=0.4)
+    library = Receiver("127.0.0.1", sim.port, timing=timing)
+    await library.start()
+    try:
+        library._booting_until = asyncio.get_running_loop().time() + 3.0
+
+        async def ignored(code: str, param: str) -> str:
+            raise NoReplyError(code, param)
+
+        library._set = ignored  # type: ignore[method-assign]
+        with pytest.raises(NoReplyError):
+            await library.set("MVL", "50")
+    finally:
+        await library.stop()
+
+
+async def test_a_set_with_no_answer_outside_the_boot_window_fails_at_once(
+    receiver: Receiver,
+) -> None:
+    async def ignored(code: str, param: str) -> str:
+        raise NoReplyError(code, param)
+
+    receiver._set = ignored  # type: ignore[method-assign]
+    started = asyncio.get_running_loop().time()
+    with pytest.raises(NoReplyError):
+        await receiver.set("MVL", "50")
+    assert asyncio.get_running_loop().time() - started < 0.3
 
 
 async def test_the_volume_stays_when_restoring_is_off(sim: SimServer) -> None:

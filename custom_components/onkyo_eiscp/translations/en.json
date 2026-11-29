@@ -54,7 +54,7 @@
           "restore_volume": "Put the volume back after power on"
         },
         "data_description": {
-          "restore_volume": "Some receivers jump to a loud level at power on. When on, the volume from before standby is set again."
+          "restore_volume": "Some receivers jump to a loud level at power on. When on, the volume from before standby is set again, but only downwards: if the receiver comes up quieter, it is left alone."
         }
       }
     }
