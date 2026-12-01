@@ -1,7 +1,7 @@
 """Find receivers with the eISCP discovery message (``!xECNQSTN`` over UDP 60128).
 
 A receiver answers ``!1ECN<model>/<port>/<area>/<12 hex MAC>`` ending ``0x19 CR LF`` and padded
-with NUL bytes. Broadcast reaches only the local network; Hattan's VLANs pass unicast only, so
+with NUL bytes. Broadcast reaches only the local network; across VLANs only unicast passes, so
 ``discover(host)`` asks one address.
 """
 

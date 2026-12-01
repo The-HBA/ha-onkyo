@@ -2,7 +2,7 @@
 // registry as the frontend sees it, devices, callService, callWS and formatEntityState.
 // It also plays the part of the receiver: a service call changes the state, as the real
 // integration would after the receiver confirms. Data follows ARCHITECTURE.md C5 and the
-// design round's data (Hattan's TX-RZ50 and a smaller model).
+// design round's data (a TX-RZ50 and a smaller model).
 
 // What the CI websocket commands answer (tools/build_ci_ws_fixture.py).
 const CI_DATA = await (await fetch("/ci-ws.json")).json();
@@ -252,14 +252,14 @@ export function makeHass({ model = "rz50", power = "on", signal = "atmos", admin
     entry_id: "entry1",
     device_id: DEVICE_ID,
     model: spec.label.replace("Onkyo ", ""),
-    version: "0.1.0",
+    version: "0.1.2",
     zones: spec.zones,
     volume_max: Math.min(spec.volumeMax, rx.options.max_volume ?? spec.volumeMax),
     volume_top: spec.volumeMax,
     volume_limit: rx.options.max_volume,
     restore_volume: rx.options.restore_volume,
     firmware: "R145-1119-1284",
-    host: hass.user.is_admin ? "10.10.30.55" : undefined,
+    host: hass.user.is_admin ? "192.168.1.50" : undefined,
     zone_volume: Object.fromEntries(spec.zones.map((zone) => [zone, { max: zone === "main" ? spec.volumeMax : 80, db_step: zone === "main" ? spec.dbStep : null }])),
     volume_db_step: spec.dbStep,
     dirac_slots: spec.dirac ? spec.dirac.slice(1) : [],

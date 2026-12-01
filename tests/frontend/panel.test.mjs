@@ -196,7 +196,7 @@ describe("remote and status", () => {
       assert.match(text, /106 °F/);
       assert.match(text, /Last 24 hours/);
       assert.match(text, /Onkyo TX-RZ50/);
-      assert.match(text, /10\.10\.30\.55/);
+      assert.match(text, /192\.168\.1\.50/);
       await page.waitForFunction(() => /Slot 3 in use/.test(document.querySelector("onkyo-panel").shadowRoot.querySelector(".tiles").textContent));
       assert.match(await page.locator(`${P} .tiles`).innerText(), /6\.1 \(no center\)/);
       // 42 fields the manual does not explain are counted, not shown.
@@ -206,7 +206,7 @@ describe("remote and status", () => {
   test("the address is for administrators only", () =>
     using({ admin: false }, async (page) => {
       await page.locator(`${P} .tiles`).waitFor();
-      assert.doesNotMatch(await page.locator(`${P} .tiles`).innerText(), /10\.10\.30\.55/);
+      assert.doesNotMatch(await page.locator(`${P} .tiles`).innerText(), /192\.168\.1\.50/);
     }));
 
   test("the \"?\" next to a setting explains it in plain words", () =>

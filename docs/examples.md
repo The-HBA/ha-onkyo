@@ -21,12 +21,12 @@ automation:
     actions:
       - action: media_player.turn_on
         target:
-          entity_id: media_player.onkyo_tx_rz50_main_zone
+          entity_id: media_player.onkyo_tx_rz50
       - action: media_player.select_source
         target:
-          entity_id: media_player.onkyo_tx_rz50_main_zone
+          entity_id: media_player.onkyo_tx_rz50
         data:
-          source: Game
+          source: Movie
       - action: select.select_option
         target:
           entity_id: select.onkyo_tx_rz50_dirac_live
@@ -45,7 +45,7 @@ automation:
     actions:
       - action: media_player.volume_set
         target:
-          entity_id: media_player.onkyo_tx_rz50_main_zone
+          entity_id: media_player.onkyo_tx_rz50
         data:
           volume_level: 0.25
       - action: select.select_option

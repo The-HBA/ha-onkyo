@@ -15,7 +15,7 @@ Edit a dashboard, add a card, and pick Onkyo Remote. Choose the receiver in the 
 ![Modes tab](images/card-modes-dark.png)
 ![Remote tab](images/card-remote-dark.png)
 ![Playing tab](images/card-playing-dark.png)
-![Zones tab](images/card-zones-zone2-on.png)
+![Zones tab](images/card-zones-dark.png)
 
 ## Names
 
@@ -27,7 +27,7 @@ Press Edit on the Input or Modes group. Rename an item, hide it, or drag inputs 
 
 The Onkyo entry in the sidebar is the receiver's full setup, the place the removed Web Setup page used to be. It works for every receiver. A receiver that has no Dirac Live, THX or zones simply does not show them.
 
-![Sidebar page](images/panel-desktop.png)
+![Sidebar page](images/panel-remote.png)
 
 The areas are tabs on top. The button at the right of the toolbar switches them to a side list with a summary of each area. The choice is kept per browser. On a phone the areas are a row of chips.
 
@@ -41,9 +41,16 @@ The areas are tabs on top. The button at the right of the toolbar switches them 
 | Zones | Zones, Options | Output level, maximum and power-on volume for each zone |
 | System | Volume, Power, Bluetooth, Display and lock | Volume limits, auto standby, Bluetooth, dimmer, locks |
 
-![Room view](images/panel-room.png)
+![Room view, levels](images/panel-room-levels.png)
+![Room view, distances](images/panel-room-distances.png)
+![Crossover](images/panel-crossover.png)
+![Tone and options](images/panel-sound.png)
 ![Equalizer](images/panel-eq.png)
 ![Inputs](images/panel-inputs.png)
+![Listening modes](images/panel-modes.png)
+![Video and HDMI](images/panel-video-light.png)
+![Zones](images/panel-zones.png)
+![Volume limits](images/panel-volume.png)
 
 Things to know:
 
