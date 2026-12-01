@@ -6,7 +6,7 @@ It comes with a remote card for your dashboards and a sidebar page that holds th
 
 This is an independent community project, not affiliated with or supported by Onkyo, Pioneer or Integra. The names and logos belong to their owners. AI-assisted tooling was used during development; the maintainer tests the integration on a real receiver.
 
-**Status:** v0.1.3. Please [report](https://github.com/The-HBA/ha-onkyo/issues) anything that looks wrong.
+**Status:** v0.1.4. Please [report](https://github.com/The-HBA/ha-onkyo/issues) anything that looks wrong.
 
 **Built and tested on an Onkyo TX-RZ50 with Dirac Live.** The integration asks the receiver what it supports and shows only that, so other models are expected to work. If you own another model, please [help test it](#help-test-your-receiver). It takes a few minutes.
 
@@ -153,7 +153,8 @@ Press **Configure** on the integration entry.
 | Option | What it does |
 | --- | --- |
 | Maximum volume | The volume that counts as 100 percent on the slider. Home Assistant never sets the receiver above it |
-| Put the volume back after power on | Some receivers jump to a loud level at power on. When on, the volume from before standby is set again, but only downwards: if the receiver comes up quieter, it is left alone |
+
+The volume the receiver starts at when switched on is the receiver's own setting: a fixed level or the last one used. Set it on the sidebar page under System > Volume > **Power-on volume**, or in the receiver's menu.
 
 ## Remote card
 
@@ -181,7 +182,7 @@ The card is installed with the integration. Edit a dashboard, add a card and cho
 | Inputs | Inputs, Listening modes | Every input as its own page: names, jacks, skip, start volume, defaults. Listening modes in folded groups |
 | Video and HDMI | TV out, HDMI control | HDMI out, upscaling, on-screen menu, CEC, ARC |
 | Zones | Zones, Options | Output level, maximum and power-on volume for each zone |
-| System | Volume, Power, Bluetooth, Display and lock | Volume limits, auto standby, Bluetooth, dimmer, locks |
+| System | Volume, Power, Bluetooth, Display and lock | Volume limits, power-on volume, auto standby, Bluetooth, dimmer, locks |
 
 The areas are tabs on top. The button at the right of the toolbar switches them to a side list with a summary of each area. On a phone the areas are a row of chips. Every setting has a **?** with a short explanation.
 

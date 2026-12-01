@@ -96,7 +96,6 @@ export const HELP = {
   vmax: ["Receiver maximum volume", "The receiver itself never goes louder than this, from any remote, app or the front knob."],
   hamax: ["Home Assistant volume limit", "Home Assistant, the remote card and automations never set the volume above this. The receiver's own knob still can, up to its maximum."],
   pvol: ["Power-on volume", "The volume the receiver starts at when switched on. Last used keeps the volume from last time."],
-  restore: ["Put volume back after power-on", "Home Assistant sets the volume you had before standby again once the receiver is on."],
   hp: ["Headphone level", "Extra level for headphones, -12 to +12 dB."],
   ml: ["Mute level", "How quiet muting is: fully silent, -40 or -20 dB. Set on the receiver."],
   vd: ["Volume display", "How the receiver shows the volume: in dB (-82 to +17.5 dB), or on its 0 to 99.5 scale, where 82 is 0 dB."],

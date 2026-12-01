@@ -387,14 +387,14 @@ async def test_card_info_has_the_volume_and_receiver_facts_for_the_page(
     info = await _info(hass, hass_ws_client, entry)
     assert info["volume_top"] >= info["volume_max"]
     assert info["volume_limit"] is None
-    assert info["restore_volume"] is True
+    assert "restore_volume" not in info  # removed in 0.1.4: the receiver has its own setting
     assert info["zone_volume"]["main"]["max"] == info["volume_top"]
     assert info["zone_volume"]["main"]["db_step"] == 0.5
     # The test connection is an administrator, so the address is there.
     assert info["host"]
 
 
-async def test_set_options_stores_the_volume_limit_and_restore(
+async def test_set_options_stores_the_volume_limit(
     hass: HomeAssistant, entry: MockConfigEntry, hass_ws_client: WebSocketGenerator
 ) -> None:
     await setup(hass, entry)
@@ -406,7 +406,6 @@ async def test_set_options_stores_the_volume_limit_and_restore(
             "type": "onkyo_eiscp/set_options",
             "entry_id": entry.entry_id,
             "max_volume": 100,
-            "restore_volume": False,
         },
     )
     assert reply["success"], reply
@@ -415,7 +414,6 @@ async def test_set_options_stores_the_volume_limit_and_restore(
     info = await _info(hass, hass_ws_client, entry)
     assert info["volume_limit"] == 100
     assert info["volume_max"] == 100
-    assert info["restore_volume"] is False
     # A limit at the receiver's top, or none, means no limit.
     reply = await _ask(
         hass,

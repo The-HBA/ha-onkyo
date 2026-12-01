@@ -34,10 +34,10 @@ CONF_HIDDEN: Final = "hidden"
 #: Raw volume units (MVL); the form shows dB on 0.5 dB models.
 CONF_MAX_VOLUME: Final = "max_volume"
 #: Put the volume back after power-on (the TX-RZ50 jumps to -20 dB).
-CONF_RESTORE_VOLUME: Final = "restore_volume"
+LEGACY_RESTORE_VOLUME: Final = "restore_volume"
+"""Removed option (0.1.4): the receiver has its own power-on volume setting."""
 #: Input codes in the order the source list shows them (drag to reorder).
 CONF_INPUT_ORDER: Final = "input_order"
-DEFAULT_RESTORE_VOLUME: Final = True
 
 #: The temperature is not pushed; poll it while its sensor is enabled and the receiver is on.
 TEMPERATURE_INTERVAL: Final = timedelta(minutes=5)

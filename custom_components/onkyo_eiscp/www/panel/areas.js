@@ -169,7 +169,6 @@ function volumeGroup(c) {
       ),
     );
   }
-  rows.push(row("Put volume back after power-on", "restore", sw('data-a="opt-restore"', info.restore_volume !== false, { disabled: !c.admin, name: "Put volume back after power-on" }), { sub: "Home Assistant" }));
   const hp = ci.val("VLC", {}, "HP");
   if (hp !== undefined) rows.push(isNumber(hp) ? ro("Headphone level", "hp", dB1(Number(hp) / 2), "To be confirmed on the receiver") : ro("Headphone level", "hp", hp === "LST" ? "Last used" : "Off"));
   const ml = ci.val("VLC", {}, "ML");

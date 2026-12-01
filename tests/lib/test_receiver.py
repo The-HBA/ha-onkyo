@@ -1,7 +1,6 @@
 """Receiver: the timing and availability rules of contract C3, against the simulated TX-RZ50."""
 
 import asyncio
-import logging
 import time
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -377,102 +376,12 @@ async def test_a_new_context_change_restarts_the_wait(receiver: Receiver) -> Non
 # ----- power -----------------------------------------------------------------------------------
 
 
-async def test_the_volume_is_put_back_after_power_on(sim: SimServer, receiver: Receiver) -> None:
-    assert receiver.values["MVL"] == "4C"
-    await receiver.set("PWR", "00")
-    await poll(lambda: receiver.values["PWR"] == "00")
-    assert receiver.values["MVL"] == "4C"  # standby keeps the stored level
-    await receiver.set("PWR", "01")
-    await poll(lambda: sim.receiver.values["MVL"] == "4C", seconds=3)  # 7C, then set back
-    await poll(lambda: receiver.values["MVL"] == "4C")
-
-
-async def test_power_on_with_a_slow_receiver_still_ends_with_the_old_volume(sim: SimServer) -> None:
-    sim.power_on_delay = 0.3  # the PWR01 push comes late
-    sim.power_on_quiet = 0.5  # and queries get no answer for a while
-    library = Receiver("127.0.0.1", sim.port, timing=FAST)
-    await library.start()
-    try:
-        await library.set("PWR", "00")
-        await poll(lambda: library.values["PWR"] == "00")
-        changes = Changes(library)
-        assert await library.set("PWR", "01") == "01"  # the echo is the delayed push
-        await poll(lambda: library.values["PWR"] == "01", seconds=3)
-        await poll(lambda: sim.receiver.values["MVL"] == "4C", seconds=3)
-        await poll(lambda: library.values["MVL"] == "4C", seconds=3)
-        await asyncio.sleep(1.0)  # the retries at 0.3 s and 0.6 s and the full read finish
-        assert library.values["LMD"] == "82"
-        assert changes.codes()
-    finally:
-        await library.stop()
-
-
-async def test_a_power_on_volume_that_lands_after_the_restore_is_corrected(sim: SimServer) -> None:
-    """The TX-RZ50 pushed MVL7C seconds after PWR01; the cached 4C hid it from the restore."""
-    sim.late_volume = 0.6
-    library = Receiver("127.0.0.1", sim.port, timing=FAST)
-    await library.start()
-    try:
-        await library.set("PWR", "00")
-        await poll(lambda: library.values["PWR"] == "00")
-        seen = Changes(library)
-        await library.set("PWR", "01")
-        await poll(lambda: library.values["PWR"] == "01")
-        await asyncio.sleep(0.4)  # the restore delay has passed and nothing was above 4C yet
-        assert library.values["MVL"] == "4C"
-        assert sim.receiver.values["MVL"] == "4C"
-        await poll(lambda: library.values["MVL"] == "7C", seconds=3)  # the late jump arrives
-        await poll(lambda: sim.receiver.values["MVL"] == "4C", seconds=3)  # and is set back
-        await poll(lambda: library.values["MVL"] == "4C")
-        assert "MVL" in seen.codes()
-    finally:
-        await library.stop()
-
-
-async def test_a_volume_set_by_the_caller_becomes_the_wanted_level(sim: SimServer) -> None:
-    """Turn on, then set the volume at once: the late jump to 7C must still be corrected."""
-    sim.late_volume = 0.6
-    library = Receiver("127.0.0.1", sim.port, timing=FAST)
-    await library.start()
-    try:
-        await library.set("PWR", "00")
-        await poll(lambda: library.values["PWR"] == "00")
-        await library.set("PWR", "01")
-        await poll(lambda: library.values["PWR"] == "01")
-        await asyncio.sleep(0.3)
-        await library.set("MVL", "50")  # the user picked a level
-        await poll(lambda: sim.receiver.values["MVL"] == "50")
-        await asyncio.sleep(1.0)  # the late jump landed (0.6 s) and was lowered to the user's level
-        assert sim.receiver.values["MVL"] == "50"
-        assert library.values["MVL"] == "50"
-    finally:
-        await library.stop()
-
-
-async def test_the_power_on_volume_watch_ends_after_its_window(sim: SimServer) -> None:
-    sim.late_volume = 1.2
-    timing = replace(FAST, volume_guard=0.5)
-    library = Receiver("127.0.0.1", sim.port, timing=timing)
-    await library.start()
-    try:
-        await library.set("PWR", "00")
-        await poll(lambda: library.values["PWR"] == "00")
-        await library.set("PWR", "01")
-        await poll(lambda: library.values["PWR"] == "01")
-        await asyncio.sleep(1.8)
-        assert sim.receiver.values["MVL"] == "7C"  # after the window nothing is corrected
-        assert library._volume_task is not None
-        assert library._volume_task.done()
-    finally:
-        await library.stop()
-
-
 async def test_a_set_sent_while_the_receiver_boots_succeeds_when_it_takes_effect(
     sim: SimServer,
 ) -> None:
     sim.power_on_quiet = 0.8
     sim.late_sets = True
-    timing = replace(FAST, boot_window=3.0, boot_wait=3.0, volume_restore_delay=5.0)
+    timing = replace(FAST, boot_window=3.0, boot_wait=3.0)
     library = Receiver("127.0.0.1", sim.port, timing=timing)
     await library.start()
     try:
@@ -528,8 +437,7 @@ async def test_a_set_soon_after_a_power_on_from_the_remote_waits_for_its_value(
 ) -> None:
     sim.power_on_quiet = 0.8
     sim.late_sets = True
-    timing = replace(FAST, volume_restore_delay=5.0)
-    library = Receiver("127.0.0.1", sim.port, timing=timing)
+    library = Receiver("127.0.0.1", sim.port, timing=FAST)
     await library.start()
     try:
         await library.set("PWR", "00")
@@ -570,8 +478,9 @@ async def test_a_set_with_no_answer_outside_the_boot_window_fails_at_once(
     assert asyncio.get_running_loop().time() - started < 0.3
 
 
-async def test_the_volume_stays_when_restoring_is_off(sim: SimServer) -> None:
-    library = Receiver("127.0.0.1", sim.port, restore_volume=False, timing=FAST)
+async def test_the_receivers_own_power_on_volume_is_left_alone(sim: SimServer) -> None:
+    # The receiver has its own power-on volume setting (fixed or last used); 0.1.4 obeys it.
+    library = Receiver("127.0.0.1", sim.port, timing=FAST)
     await library.start()
     try:
         await library.set("PWR", "00")
@@ -584,33 +493,6 @@ async def test_the_volume_stays_when_restoring_is_off(sim: SimServer) -> None:
         await library.stop()
 
 
-async def test_no_restore_when_the_receiver_came_up_at_a_lower_volume(sim: SimServer) -> None:
-    sim.receiver.fixture.profile["power_on_volume"] = "20"
-    library = Receiver("127.0.0.1", sim.port, timing=FAST)
-    await library.start()
-    try:
-        await library.set("PWR", "00")
-        await poll(lambda: library.values["PWR"] == "00")
-        await library.set("PWR", "01")
-        await poll(lambda: library.values["MVL"] == "20")
-        await asyncio.sleep(0.4)
-        assert library.values["MVL"] == "20"
-    finally:
-        await library.stop()
-
-
-async def test_started_in_standby_the_stored_volume_is_the_one_to_restore(sim: SimServer) -> None:
-    sim.receiver.handle("PWR", "00")
-    library = Receiver("127.0.0.1", sim.port, timing=FAST)
-    await library.start()
-    try:
-        assert library.values["PWR"] == "00"
-        await library.set("PWR", "01")
-        await poll(lambda: sim.receiver.values["MVL"] == "4C", seconds=3)
-    finally:
-        await library.stop()
-
-
 async def test_power_off_cancels_the_power_on_work(receiver: Receiver) -> None:
     await receiver.set("PWR", "00")
     await poll(lambda: receiver.values["PWR"] == "00")
@@ -619,42 +501,6 @@ async def test_power_off_cancels_the_power_on_work(receiver: Receiver) -> None:
     await asyncio.sleep(0.3)
     assert receiver.values["PWR"] == "00"
     assert not receiver._power_tasks
-
-
-async def test_the_volume_put_back_keeps_trying_then_warns_once(
-    receiver: Receiver, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    receiver.timing = replace(FAST, volume_guard=0.3)
-    calls: list[str] = []
-
-    async def no_reply(code: str, param: str) -> str:
-        calls.append(code + param)
-        raise NoReplyError(code, param)
-
-    async def too_loud(code: str) -> str:
-        return "7C"
-
-    monkeypatch.setattr(receiver, "_set", no_reply)
-    monkeypatch.setattr(receiver, "query", too_loud)
-    with caplog.at_level(logging.WARNING):
-        await receiver._put_volume_back("4C")
-    assert len(calls) > 3  # it kept trying for the whole window
-    assert set(calls) == {"MVL4C"}
-    assert caplog.text.count("could not put the volume back") == 1
-
-    async def refused(code: str, param: str) -> str:
-        raise NotAvailableError(code, param)
-
-    calls.clear()
-    monkeypatch.setattr(receiver, "_set", refused)
-    await receiver._put_volume_back("4C")  # any other library error ends it at once
-    await receiver._put_volume_back("ZZ")  # not a hex volume
-
-    async def silent(code: str) -> str:
-        raise NoReplyError(code, "QSTN")
-
-    monkeypatch.setattr(receiver, "query", silent)
-    await receiver._put_volume_back("4C")  # no answer for the whole watch: nothing to correct
 
 
 async def test_a_new_capability_found_after_power_on_is_reported(receiver: Receiver) -> None:
@@ -761,7 +607,7 @@ def test_the_default_timing_is_the_measured_one() -> None:
     assert timing.backoff == (1.0, 2.0, 5.0, 10.0, 30.0, 60.0)
     assert (timing.mode_spacing, timing.audio_spacing, timing.reread_delay) == (3.5, 1.0, 1.5)
     assert (timing.power_on_delay, timing.power_on_retries) == (3.0, (10.0, 20.0))
-    assert timing.volume_restore_delay == 3.0
+    assert (timing.boot_window, timing.boot_wait) == (30.0, 15.0)
     assert fast_clock() > 0
 
 

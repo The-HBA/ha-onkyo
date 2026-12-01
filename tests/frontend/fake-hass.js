@@ -102,7 +102,7 @@ export function makeHass({ model = "rz50", power = "on", signal = "atmos", admin
     keys: [],
     // Zone 2 powers on with a fixed output level (no volume); zone 3 refuses power on (TX-RZ50).
     zones: { zone2: { power: "off", source: "80", raw: 40, muted: false, volume: false }, zone3: { power: "off", source: "10", raw: 30, muted: false, volume: false, refuses: true } },
-    options: { max_volume: null, restore_volume: true },
+    options: { max_volume: null },
   };
   const calls = [];
   const wsCalls = [];
@@ -252,12 +252,11 @@ export function makeHass({ model = "rz50", power = "on", signal = "atmos", admin
     entry_id: "entry1",
     device_id: DEVICE_ID,
     model: spec.label.replace("Onkyo ", ""),
-    version: "0.1.3",
+    version: "0.1.4",
     zones: spec.zones,
     volume_max: Math.min(spec.volumeMax, rx.options.max_volume ?? spec.volumeMax),
     volume_top: spec.volumeMax,
     volume_limit: rx.options.max_volume,
-    restore_volume: rx.options.restore_volume,
     firmware: "R145-1119-1284",
     host: hass.user.is_admin ? "192.168.1.50" : undefined,
     zone_volume: Object.fromEntries(spec.zones.map((zone) => [zone, { max: zone === "main" ? spec.volumeMax : 80, db_step: zone === "main" ? spec.dbStep : null }])),
@@ -427,7 +426,6 @@ export function makeHass({ model = "rz50", power = "on", signal = "atmos", admin
     if (message.type === "onkyo_eiscp/set_options") {
       wsOptions.push(message);
       if ("max_volume" in message) rx.options.max_volume = message.max_volume === null || message.max_volume >= spec.volumeMax ? null : message.max_volume;
-      if ("restore_volume" in message) rx.options.restore_volume = message.restore_volume;
       commit();
       return null;
     }

@@ -77,10 +77,6 @@ class Timing:
     power_on_delay: float = 3.0
     power_on_retries: tuple[float, ...] = (10.0, 20.0)
     """Seconds after the ``PWR01`` push at which codes that stayed silent are asked again."""
-    volume_restore_delay: float = 3.0
-    volume_guard: float = 20.0
-    """After power-on the volume is read again and corrected for this many seconds."""
-    volume_guard_interval: float = 1.0
     boot_window: float = 30.0
     """After a power-on (sent by us or pushed by the receiver), it answers sets late this long."""
     boot_wait: float = 15.0
@@ -100,13 +96,11 @@ class Receiver:
         host: str,
         port: int = DEFAULT_PORT,
         *,
-        restore_volume: bool = True,
         timing: Timing | None = None,
     ) -> None:
         """Remember the address; call ``start`` to connect."""
         self.host = host
         self.port = port
-        self.restore_volume = restore_volume
         self.timing = timing or Timing()
         self._client: EiscpClient | None = None
         self._capabilities: Capabilities | None = None
@@ -124,13 +118,10 @@ class Receiver:
         self._stopping = False
         self._last_context = NEVER
         self._last_audio = NEVER
-        self._standby_volume: str | None = None
         self._tasks: set[asyncio.Task[Any]] = set()
         self._supervisor: asyncio.Task[None] | None = None
         self._keepalive: asyncio.Task[None] | None = None
         self._reread_task: asyncio.Task[None] | None = None
-        self._volume_task: asyncio.Task[None] | None = None
-        self._volume_wanted = ""
         self._booting_until = NEVER
         self._power_tasks: list[asyncio.Task[None]] = []
         self._reread_wanted = False
@@ -211,7 +202,6 @@ class Receiver:
         finally:
             self._probing = False
         self._connected = True
-        self._remember_standby_volume()
         self._supervisor = asyncio.create_task(self._supervise())
         self._keepalive = asyncio.create_task(self._keep_alive(client))
         return self.capabilities
@@ -228,7 +218,7 @@ class Receiver:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         self._tasks.clear()
-        self._supervisor = self._keepalive = self._reread_task = self._volume_task = None
+        self._supervisor = self._keepalive = self._reread_task = None
         self._power_tasks.clear()
         if self._client is not None:
             await self._client.close()
@@ -269,11 +259,8 @@ class Receiver:
         is asked again to see whether it is really unavailable) and ``NoReplyError`` when it
         ignores the set. Right after a power-on (from Home Assistant, the remote, the app or
         HDMI CEC) a set that got no answer waits for its value to show before it fails; a power
-        set always does, because power changes are slow. A volume set by a caller during the
-        power-on volume watch becomes its wanted level.
+        set always does, because power changes are slow.
         """
-        if code == VOLUME and self._volume_task is not None and not self._volume_task.done():
-            self._volume_wanted = param  # the level the caller chose is the one to keep
         loop = asyncio.get_running_loop()
         if code == POWER and param in {ON, "TG"}:
             self._booting_until = loop.time() + self.timing.boot_window
@@ -490,8 +477,6 @@ class Receiver:
     def _on_power(self, old: str | None, new: str) -> None:
         self._cancel_power_tasks()
         if new == STANDBY:
-            if old == ON:
-                self._standby_volume = self._values.get(VOLUME)
             self._schedule_reread()
             return
         was_standby = old == STANDBY
@@ -503,21 +488,12 @@ class Receiver:
         if self._reread_task is not None:
             self._reread_task.cancel()
         self._power_tasks.append(self._spawn(self._refresh_after_power_on()))
-        if was_standby and self.restore_volume and self._standby_volume is not None:
-            self._volume_task = self._spawn(self._put_volume_back(self._standby_volume))
 
     def _cancel_power_tasks(self) -> None:
         for task in self._power_tasks:
             task.cancel()
         self._power_tasks.clear()
-        if self._volume_task is not None:
-            self._volume_task.cancel()
-            self._volume_task = None
         self._reread_wanted = False
-
-    def _remember_standby_volume(self) -> None:
-        if self._values.get(POWER) == STANDBY:
-            self._standby_volume = self._values.get(VOLUME)
 
     # ----- change notification --------------------------------------------------------------
 
@@ -646,47 +622,6 @@ class Receiver:
         await asyncio.sleep(self.timing.reread_delay)
         await self._read(code for code in codes if code in self.capabilities.supported)
 
-    async def _put_volume_back(self, volume: str) -> None:
-        """Set the old volume after power-on and keep it there while the receiver settles.
-
-        The receiver jumps to -20 dB at power-on, and the jump can land after ``PWR01`` (seen at
-        more than 3 s), so the cached volume proves nothing: read it fresh and correct anything
-        above the wanted level for ``volume_guard`` seconds. A volume set through ``set`` in that
-        time becomes the wanted level.
-        """
-        timing = self.timing
-        try:
-            int(volume, 16)
-        except ValueError:
-            return
-        self._volume_wanted = volume
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + timing.volume_restore_delay + timing.volume_guard
-        await asyncio.sleep(timing.volume_restore_delay)
-        failed = False
-        while True:
-            wanted = self._volume_wanted
-            try:
-                current = int(await self.query(VOLUME), 16)
-                too_loud = current > int(wanted, 16)
-            except EiscpError, ValueError:
-                too_loud = False  # silent right after power-on, or standby again: look again
-            if too_loud:
-                try:
-                    await self._set(VOLUME, wanted)
-                    failed = False
-                except NoReplyError:
-                    failed = True  # still settling: try again until the window ends
-                except EiscpError:
-                    return
-            if loop.time() + timing.volume_guard_interval > deadline:
-                break
-            await asyncio.sleep(timing.volume_guard_interval)
-        if failed:
-            _LOGGER.warning(
-                "could not put the volume back to %s after power-on", self._volume_wanted
-            )
-
     def _drop_stale_values(self) -> None:
         """After a reconnect, forget known codes that did not answer the new probe."""
         answered = self.capabilities.values
@@ -748,7 +683,6 @@ class Receiver:
             self._drop_stale_values()
             self._client = client
             self._connected = True
-            self._remember_standby_volume()
             self._keepalive = asyncio.create_task(self._keep_alive(client))
             _LOGGER.info("connection to %s is back", self.host)
             self._mark(ALL_CHANGED)

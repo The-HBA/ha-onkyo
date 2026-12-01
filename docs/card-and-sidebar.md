@@ -39,7 +39,7 @@ The areas are tabs on top. The button at the right of the toolbar switches them 
 | Inputs | Inputs, Listening modes | Every input as its own page: names, jacks, skip, start volume, defaults. Listening modes in folded groups |
 | Video and HDMI | TV out, HDMI control | HDMI out, upscaling, on-screen menu, CEC, ARC |
 | Zones | Zones, Options | Output level, maximum and power-on volume for each zone |
-| System | Volume, Power, Bluetooth, Display and lock | Volume limits, auto standby, Bluetooth, dimmer, locks |
+| System | Volume, Power, Bluetooth, Display and lock | Volume limits, power-on volume, auto standby, Bluetooth, dimmer, locks |
 
 ![Room view, levels](images/panel-room-levels.png)
 ![Room view, distances](images/panel-room-distances.png)

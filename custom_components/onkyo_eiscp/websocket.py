@@ -37,8 +37,6 @@ from .const import (
     CONF_LISTENING_MODES,
     CONF_MAX_VOLUME,
     CONF_NAME,
-    CONF_RESTORE_VOLUME,
-    DEFAULT_RESTORE_VOLUME,
     DOMAIN,
     WS_CARD_INFO,
     WS_SET_OPTIONS,
@@ -62,7 +60,6 @@ ATTR_KIND: Final = "kind"
 ATTR_NAMES: Final = "names"
 ATTR_ORDER: Final = "order"
 ATTR_MAX_VOLUME: Final = "max_volume"
-ATTR_RESTORE_VOLUME: Final = "restore_volume"
 
 WS_SET_NAMES: Final = "onkyo_eiscp/set_names"
 KIND_INPUTS: Final = "inputs"
@@ -191,7 +188,6 @@ def card_info(
         "volume_top": zone.volume_max if zone else 100,
         "volume_limit": options.get(CONF_MAX_VOLUME),
         "volume_db_step": 0.5 if zone and zone.half_db else None,
-        "restore_volume": bool(options.get(CONF_RESTORE_VOLUME, DEFAULT_RESTORE_VOLUME)),
         "firmware": caps.firmware or None,
         "zone_volume": {
             item.id: {"max": item.volume_max, "db_step": 0.5 if item.half_db else None}
@@ -350,7 +346,6 @@ def _apply_order(options: dict[str, Any], caps: Capabilities, order: list[str]) 
         WS_SET_OPTIONS,
         {
             probatio.Optional(ATTR_MAX_VOLUME): probatio.Any(None, int),
-            probatio.Optional(ATTR_RESTORE_VOLUME): bool,
         },
     )
 )
@@ -359,9 +354,9 @@ def _apply_order(options: dict[str, Any], caps: Capabilities, order: list[str]) 
 async def ws_set_options(
     hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Store the Home Assistant volume limit and the restore option, then reload the entry.
+    """Store the Home Assistant volume limit, then reload the entry.
 
-    The same two options the options flow writes. ``max_volume`` is a raw volume (``None`` or
+    The same option the options flow writes. ``max_volume`` is a raw volume (``None`` or
     the receiver's top means no limit); the page shows it in dB and percent.
     """
     try:
@@ -377,7 +372,7 @@ async def ws_set_options(
 
 
 def _volume_options(entry: OnkyoConfigEntry, msg: dict[str, Any]) -> dict[str, Any]:
-    """Return the entry's options with the volume limit and restore choice from ``msg``."""
+    """Return the entry's options with the volume limit from ``msg``."""
     options = dict(entry.options)
     if ATTR_MAX_VOLUME in msg:
         zone = entry.runtime_data.data.capabilities.zone(ZONE_MAIN)
@@ -391,6 +386,4 @@ def _volume_options(entry: OnkyoConfigEntry, msg: dict[str, Any]) -> dict[str, A
             raise NamesError(ERR_INVALID_OPTIONS, "The volume limit must be at least 1")
         else:
             options[CONF_MAX_VOLUME] = raw
-    if ATTR_RESTORE_VOLUME in msg:
-        options[CONF_RESTORE_VOLUME] = msg[ATTR_RESTORE_VOLUME]
     return options

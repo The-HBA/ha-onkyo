@@ -457,7 +457,7 @@ describe("video, zones and system", () => {
       assert.deepEqual(await page.locator(`${P} .grp .hq`).count() > 0, true);
     }));
 
-  test("the Home Assistant volume limit and the restore option are written as integration options", () =>
+  test("the Home Assistant volume limit is written as an integration option; power-on volume is the receiver's own", () =>
     using({}, async (page) => {
       await go(page, "system", "volume");
       const slider = row(page, "Home Assistant volume limit").locator("input[type=range]");
@@ -465,10 +465,9 @@ describe("video, zones and system", () => {
       await slider.fill("100");
       await page.waitForFunction(() => window.hass.wsOptions.length === 1);
       assert.deepEqual(await page.evaluate(() => window.hass.wsOptions[0].max_volume), 100);
-      await row(page, "Put volume back after power-on").locator("[role=switch]").click();
-      await page.waitForFunction(() => window.hass.wsOptions.length === 2);
-      assert.equal(await page.evaluate(() => window.hass.wsOptions[1].restore_volume), false);
-      assert.match(await row(page, "Home Assistant volume limit").locator("output").innerText(), /100 %/);
+      assert.equal(await page.locator(`${P} .row`, { hasText: "Put volume back" }).count(), 0);
+      await slider.blur(); // the row redraws once the slider lets go of the focus
+      await row(page, "Home Assistant volume limit").locator("output", { hasText: "100 %" }).waitFor();
     }));
 
   test("power, Bluetooth, display and lock", () =>

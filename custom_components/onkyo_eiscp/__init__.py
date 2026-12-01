@@ -53,16 +53,27 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:  # noqa:
     return True
 
 
+async def async_migrate_entry(hass: HomeAssistant, entry: OnkyoConfigEntry) -> bool:
+    """Bring an older entry up to date.
+
+    1.2 (0.1.4): the ``restore_volume`` option is gone; the receiver's own power-on volume
+    setting does that job.
+    """
+    from .const import LEGACY_RESTORE_VOLUME  # noqa: PLC0415
+
+    if entry.version > 1:
+        return False  # made by a newer version of the integration
+    if entry.minor_version < 2:  # noqa: PLR2004
+        options = {k: v for k, v in entry.options.items() if k != LEGACY_RESTORE_VOLUME}
+        hass.config_entries.async_update_entry(entry, options=options, minor_version=2)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: OnkyoConfigEntry) -> bool:
     """Connect to the receiver and set up its entities."""
     from homeassistant.const import CONF_HOST, CONF_PORT  # noqa: PLC0415
 
-    from .const import (  # noqa: PLC0415
-        CONF_RESTORE_VOLUME,
-        DEFAULT_PORT,
-        DEFAULT_RESTORE_VOLUME,
-        PLATFORMS,
-    )
+    from .const import DEFAULT_PORT, PLATFORMS  # noqa: PLC0415
     from .coordinator import OnkyoCoordinator  # noqa: PLC0415
     from .frontend import async_setup_frontend, async_update_panel  # noqa: PLC0415
     from .lib import Receiver  # noqa: PLC0415
@@ -76,7 +87,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: OnkyoConfigEntry) -> boo
     receiver = Receiver(
         entry.data[CONF_HOST],
         entry.data.get(CONF_PORT, DEFAULT_PORT),
-        restore_volume=entry.options.get(CONF_RESTORE_VOLUME, DEFAULT_RESTORE_VOLUME),
     )
     coordinator = OnkyoCoordinator(hass, entry, receiver)
     await coordinator.async_start()

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- The option "Put the volume back after power on" is removed, from Configure and from the sidebar page. The receiver has its own power-on volume setting (a fixed level or the last one used), and the option worked against it: a receiver set to start at -20 dB was lowered again by Home Assistant. Set the start volume on the sidebar page under System > Volume > Power-on volume, or in the receiver's menu. A saved choice is removed when Home Assistant starts.
+- `onkyo_eiscp/card_info` no longer returns `restore_volume`, and `onkyo_eiscp/set_options` no longer accepts it.
+
 ## 0.1.3
 
 Fix from a real evening of use.

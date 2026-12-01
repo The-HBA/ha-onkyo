@@ -17,7 +17,6 @@ from homeassistant.config_entries import (
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
-    BooleanSelector,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -25,10 +24,8 @@ from homeassistant.helpers.selector import (
 
 from .const import (
     CONF_MAX_VOLUME,
-    CONF_RESTORE_VOLUME,
     CORE_DOMAIN,
     DEFAULT_PORT,
-    DEFAULT_RESTORE_VOLUME,
     DOMAIN,
     ZONE_MAIN,
 )
@@ -68,6 +65,7 @@ class OnkyoConfigFlow(ConfigFlow, domain=DOMAIN):
     """Add a receiver by host or from SSDP."""
 
     VERSION = 1
+    MINOR_VERSION = 2
 
     def __init__(self) -> None:
         """Start without a discovered host."""
@@ -236,7 +234,6 @@ class OnkyoOptionsFlow(OptionsFlowWithReload):
                 options.pop(CONF_MAX_VOLUME, None)
             else:
                 options[CONF_MAX_VOLUME] = raw
-            options[CONF_RESTORE_VOLUME] = bool(user_input[CONF_RESTORE_VOLUME])
             return self.async_create_entry(data=options)
         current = int(options.get(CONF_MAX_VOLUME, top))
         selector = NumberSelector(
@@ -251,7 +248,6 @@ class OnkyoOptionsFlow(OptionsFlowWithReload):
         schema = probatio.Schema(
             {
                 probatio.Required(CONF_MAX_VOLUME): selector,
-                probatio.Required(CONF_RESTORE_VOLUME): BooleanSelector(),
             }
         )
         return self.async_show_form(
@@ -260,7 +256,6 @@ class OnkyoOptionsFlow(OptionsFlowWithReload):
                 schema,
                 {
                     CONF_MAX_VOLUME: _from_raw(current, half_db=half_db),
-                    CONF_RESTORE_VOLUME: options.get(CONF_RESTORE_VOLUME, DEFAULT_RESTORE_VOLUME),
                 },
             ),
         )

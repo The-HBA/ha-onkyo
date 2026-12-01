@@ -50,11 +50,7 @@
         "title": "Volume",
         "description": "The maximum volume is 100 % on the volume slider; Home Assistant never sets the receiver above it. To rename, hide or order inputs and listening modes, use Edit on the remote card or the Onkyo sidebar page.",
         "data": {
-          "max_volume": "Maximum volume",
-          "restore_volume": "Put the volume back after power on"
-        },
-        "data_description": {
-          "restore_volume": "Some receivers jump to a loud level at power on. When on, the volume from before standby is set again, but only downwards: if the receiver comes up quieter, it is left alone."
+          "max_volume": "Maximum volume"
         }
       }
     }

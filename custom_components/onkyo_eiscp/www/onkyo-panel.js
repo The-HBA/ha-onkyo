@@ -687,9 +687,6 @@ class OnkyoPanel extends HTMLElement {
       case "opt-max":
         if (kind === "change") await this._saveOptions({ max_volume: Number(el.value) });
         return;
-      case "opt-restore":
-        await this._saveOptions({ restore_volume: el.getAttribute("aria-checked") !== "true" });
-        return;
       case "num":
         return this._entityNumber(el);
       case "sel":
