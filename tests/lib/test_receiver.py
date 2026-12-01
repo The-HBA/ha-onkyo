@@ -505,6 +505,58 @@ async def test_a_set_that_never_takes_effect_still_fails_after_the_boot_wait(
         await library.stop()
 
 
+async def test_power_off_soon_after_a_power_on_from_the_remote_succeeds(sim: SimServer) -> None:
+    # Live, 2026-12-01: the remote switched the receiver on, a script sent PWR00 12 s later,
+    # the receiver went to standby 2.8 s after that, but the set had already failed.
+    sim.power_on_quiet = 0.8
+    sim.late_sets = True
+    library = Receiver("127.0.0.1", sim.port, timing=FAST)
+    await library.start()
+    try:
+        await library.set("PWR", "00")
+        await poll(lambda: library.values["PWR"] == "00")
+        sim.press_power(on=True)
+        await poll(lambda: library.values["PWR"] == "01")
+        assert await library.set("PWR", "00") == "00"  # answered after 0.8 s, not in 0.3 s
+        assert library.values["PWR"] == "00"
+    finally:
+        await library.stop()
+
+
+async def test_a_set_soon_after_a_power_on_from_the_remote_waits_for_its_value(
+    sim: SimServer,
+) -> None:
+    sim.power_on_quiet = 0.8
+    sim.late_sets = True
+    timing = replace(FAST, volume_restore_delay=5.0)
+    library = Receiver("127.0.0.1", sim.port, timing=timing)
+    await library.start()
+    try:
+        await library.set("PWR", "00")
+        await poll(lambda: library.values["PWR"] == "00")
+        sim.press_power(on=True)
+        await poll(lambda: library.values["PWR"] == "01")
+        assert await library.set("MVL", "50") == "50"
+    finally:
+        await library.stop()
+
+
+async def test_a_power_set_with_no_answer_waits_for_the_value_outside_the_boot_window(
+    receiver: Receiver,
+) -> None:
+    async def ignored(code: str, param: str) -> str:
+        raise NoReplyError(code, param)
+
+    receiver._set = ignored  # type: ignore[method-assign]
+    receiver.timing = replace(receiver.timing, boot_wait=0.4)
+    assert receiver.values["PWR"] == "01"
+    started = asyncio.get_running_loop().time()
+    with pytest.raises(NoReplyError):
+        await receiver.set("PWR", "00")  # never happens: fails after the wait
+    assert asyncio.get_running_loop().time() - started >= 0.4
+    assert await receiver.set("PWR", "01") == "01"  # already on, the receiver stays silent: fine
+
+
 async def test_a_set_with_no_answer_outside_the_boot_window_fails_at_once(
     receiver: Receiver,
 ) -> None:

@@ -97,6 +97,8 @@ class SimServer:
         the ``PWR01`` push instead of with it: until then the receiver still reads the old level.
         ``late_sets`` applies a set sent during the quiet time but pushes its result only when
         the quiet time ends, so the sender gets no answer in time (as right after a power-on).
+        A power-off sent then answers late too (live, 2026-12-01: ``PWR00`` 12 s after a
+        power-on from the remote got its push 2.8 s later).
         """
         self.receiver = receiver
         self.host = host
@@ -172,7 +174,8 @@ class SimServer:
         if param == "QSTN" and loop.time() < self._quiet_until:
             return  # right after a power-on the receiver answers no query (pushes still come)
         was_on = self.receiver.powered
-        if self.late_sets and param != "QSTN" and code != "PWR" and loop.time() < self._quiet_until:
+        late = code != "PWR" or param == "00"
+        if self.late_sets and param != "QSTN" and late and loop.time() < self._quiet_until:
             task = loop.create_task(
                 self._later(self.receiver.handle(code, param), self._quiet_until - loop.time())
             )
@@ -191,6 +194,17 @@ class SimServer:
                 task.add_done_callback(self._tasks.discard)
                 return
         self._send(result, to=writer)
+
+    def press_power(self, on: bool) -> None:  # noqa: FBT001
+        """The power key on the remote, the app or HDMI CEC: no client asked, every client hears.
+
+        A power-on starts the quiet time as a power-on set does.
+        """
+        was_on = self.receiver.powered
+        result = self.receiver.handle("PWR", "01" if on else "00")
+        if on and not was_on:
+            self._quiet_until = asyncio.get_running_loop().time() + self.power_on_quiet
+        self._send(Result(broadcast=[*result.replies, *result.broadcast]))
 
     def _hold_back_volume(self, result: Result, old_volume: str) -> Result:
         """Keep the old volume for now; the power-on level is pushed ``late_volume`` s later."""

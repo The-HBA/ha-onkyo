@@ -82,9 +82,10 @@ class Timing:
     """After power-on the volume is read again and corrected for this many seconds."""
     volume_guard_interval: float = 1.0
     boot_window: float = 30.0
-    """After a power-on set, the receiver answers sets late for about this long."""
+    """After a power-on (sent by us or pushed by the receiver), it answers sets late this long."""
     boot_wait: float = 15.0
-    """A set that got no answer inside the boot window waits this long for the value to appear."""
+    """A set that got no answer inside the boot window, or any power set that got no answer,
+    waits this long for the value to appear."""
     query_timeout: float = 2.0
     read_back_delay: float = 0.3
     probe_spacing: float = 0.01
@@ -266,9 +267,10 @@ class Receiver:
 
         Raises ``NotAvailableError`` when the receiver refuses (the stored value stays; the code
         is asked again to see whether it is really unavailable) and ``NoReplyError`` when it
-        ignores the set. Right after a power-on a set that got no answer waits for its value to
-        show before it fails. A volume set by a caller during the power-on volume watch becomes
-        its wanted level.
+        ignores the set. Right after a power-on (from Home Assistant, the remote, the app or
+        HDMI CEC) a set that got no answer waits for its value to show before it fails; a power
+        set always does, because power changes are slow. A volume set by a caller during the
+        power-on volume watch becomes its wanted level.
         """
         if code == VOLUME and self._volume_task is not None and not self._volume_task.done():
             self._volume_wanted = param  # the level the caller chose is the one to keep
@@ -278,7 +280,7 @@ class Receiver:
         try:
             return await self._set(code, param)
         except NoReplyError:
-            if loop.time() > self._booting_until:
+            if code != POWER and loop.time() > self._booting_until:
                 raise
             return await self._wait_for_value(code, param)
 
@@ -493,6 +495,11 @@ class Receiver:
             self._schedule_reread()
             return
         was_standby = old == STANDBY
+        if was_standby:
+            # A power-on from the remote, the app or CEC boots the receiver just as ours does.
+            self._booting_until = max(
+                self._booting_until, asyncio.get_running_loop().time() + self.timing.boot_window
+            )
         if self._reread_task is not None:
             self._reread_task.cancel()
         self._power_tasks.append(self._spawn(self._refresh_after_power_on()))

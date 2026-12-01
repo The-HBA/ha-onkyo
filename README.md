@@ -6,7 +6,7 @@ It comes with a remote card for your dashboards and a sidebar page that holds th
 
 This is an independent community project, not affiliated with or supported by Onkyo, Pioneer or Integra. The names and logos belong to their owners. AI-assisted tooling was used during development; the maintainer tests the integration on a real receiver.
 
-**Status:** v0.1.2. Please [report](https://github.com/The-HBA/ha-onkyo/issues) anything that looks wrong.
+**Status:** v0.1.3. Please [report](https://github.com/The-HBA/ha-onkyo/issues) anything that looks wrong.
 
 **Built and tested on an Onkyo TX-RZ50 with Dirac Live.** The integration asks the receiver what it supports and shows only that, so other models are expected to work. If you own another model, please [help test it](#help-test-your-receiver). It takes a few minutes.
 

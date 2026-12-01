@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3
+
+Fix from a real evening of use.
+
+- Switching the receiver off soon after it was switched on with its own remote, the Onkyo app or HDMI CEC no longer fails with "The receiver did not answer". The integration now knows the receiver is still starting after any power-on, not only one sent from Home Assistant. A script that switched the receiver off and then other devices stopped at that error, so the other devices stayed on.
+- Switching the receiver on or off always waits up to 15 seconds for the new state before it reports an error, because power changes are slow.
+- The README shows screenshots of the card and every area of the sidebar page.
+
 ## 0.1.2
 
 Fixes from a second live check.
