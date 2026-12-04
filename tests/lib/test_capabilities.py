@@ -1,5 +1,6 @@
 """Capabilities: NRI plus the probe, against the simulated TX-RZ50, and the TX-RZ50 profile."""
 
+import asyncio
 import json
 from typing import TYPE_CHECKING
 
@@ -82,6 +83,20 @@ async def test_probe_uses_the_tx_rz50_profile(sim: SimServer) -> None:
     assert caps.options["DGF"] == ("00", "01", "03")
     assert "DSS" not in caps.options
     assert caps.options["AMT"] == ("00", "01")
+
+
+async def test_probe_waits_for_each_answer_of_a_slow_receiver() -> None:
+    sim = make_sim(busy=0.02)  # like a TX-RZ30: a query that comes in while it answers is lost
+    await sim.start()
+    client = EiscpClient("127.0.0.1", sim.port)
+    await client.connect()
+    try:
+        async with asyncio.timeout(5):  # 38 codes at the full 0.5 s spacing would take 19 s
+            caps = await probe(client, settle=0.1)
+    finally:
+        await client.close()
+        await sim.stop()
+    assert set(capabilities.queryable_codes()) - {"NRI"} <= set(caps.values)
 
 
 async def test_probe_fails_when_nri_stays_silent(monkeypatch: pytest.MonkeyPatch) -> None:

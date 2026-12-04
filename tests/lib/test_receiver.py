@@ -516,6 +516,20 @@ async def test_a_new_capability_found_after_power_on_is_reported(receiver: Recei
     assert "*" not in changes.codes()
 
 
+async def test_a_read_waits_for_each_answer_of_a_slow_receiver() -> None:
+    sim = make_sim(busy=0.02)  # like a TX-RZ30: a query that comes in while it answers is lost
+    await sim.start()
+    library = Receiver("127.0.0.1", sim.port, timing=replace(FAST, probe_spacing=0.5))
+    await library.start()
+    codes = library._reread_codes()
+    try:
+        async with asyncio.timeout(len(codes) * 0.5 / 2):
+            assert await library._read(codes) == []
+    finally:
+        await library.stop()
+        await sim.stop()
+
+
 async def test_helpers_do_nothing_without_a_connection(receiver: Receiver) -> None:
     await receiver.stop()
     assert await receiver._read(["PWR"]) == []
@@ -608,6 +622,7 @@ def test_the_default_timing_is_the_measured_one() -> None:
     assert (timing.mode_spacing, timing.audio_spacing, timing.reread_delay) == (3.5, 1.0, 1.5)
     assert (timing.power_on_delay, timing.power_on_retries) == (3.0, (10.0, 20.0))
     assert (timing.boot_window, timing.boot_wait) == (30.0, 15.0)
+    assert (timing.probe_spacing, timing.probe_settle) == (0.5, 2.0)
     assert fast_clock() > 0
 
 
