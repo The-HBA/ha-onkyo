@@ -9,8 +9,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from custom_components.onkyo_eiscp.lib.commands import LISTENING_MODES
-
+from ..commands import LISTENING_MODES
 from .base import Profile
 
 # The 23 modes the receiver offers with PCM stereo (survey session 33) and 15 with TrueHD Atmos.

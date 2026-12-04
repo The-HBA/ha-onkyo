@@ -1,6 +1,9 @@
 """The library must not import Home Assistant, nor anything of the integration around it."""
 
 import ast
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -43,3 +46,13 @@ def test_the_boundary_check_catches_an_import(tmp_path: Path) -> None:
     bad = tmp_path / "bad.py"
     bad.write_text("import homeassistant.core\nfrom custom_components.onkyo_eiscp import const\n")
     assert imported_modules(bad) == ["homeassistant.core", "custom_components.onkyo_eiscp"]
+
+
+def test_the_library_imports_on_its_own(tmp_path: Path) -> None:
+    """A copy of ``lib`` imports with only its folder and the standard library on ``sys.path``."""
+    shutil.copytree(LIB, tmp_path / "lib", ignore=shutil.ignore_patterns("__pycache__"))
+    code = f"import sys; sys.path.insert(0, {str(tmp_path)!r}); import lib"
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-I", "-S", "-c", code], capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
