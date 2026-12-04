@@ -1,19 +1,21 @@
 """What one receiver supports: NRI plus a probe of every known code.
 
-``probe(client)`` reads ``NRI`` (model, MAC, zones, inputs, volume range), then sends every
-queryable code of ``commands.COMMANDS`` at 10 ms spacing and waits 2 s for the answers (the
-33,696 code sweep of the survey proved this safe). A code that stays silent is unsupported.
+``probe(client)`` reads ``NRI`` (model, MAC, zones, inputs, volume range), then asks for every
+queryable code of ``commands.COMMANDS`` one after the other and waits 2 s for late answers. A code
+that stays silent is unsupported.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from .codecs import DeviceInfo, parse_device_info
 from .commands import COMMANDS, LISTENING_MODES, NEVER_OFFER_MODES, Kind, Value
+from .exceptions import NoReplyError
 from .profiles import find_profile
 
 if TYPE_CHECKING:
@@ -24,7 +26,9 @@ if TYPE_CHECKING:
 
 NOT_AVAILABLE = "N/A"
 NRI_TIMEOUT = 8.0
-PROBE_SPACING = 0.01
+PROBE_SPACING = 0.5
+"""The longest wait for one answer before the next query goes out. A TX-RZ30 answers in 0.1 to
+0.34 s and loses queries that come in while it is still answering (most of them at 10 ms)."""
 PROBE_SETTLE = 2.0
 
 
@@ -92,9 +96,11 @@ async def read_codes(
     spacing: float = PROBE_SPACING,
     settle: float = PROBE_SETTLE,
 ) -> dict[str, str]:
-    """Send ``<code>QSTN`` for each code at ``spacing`` and collect the answers for ``settle`` s.
+    """Ask for each code in turn and collect the answers; then wait ``settle`` s for late ones.
 
-    Silent codes are missing from the result. Pushes of the same codes count as answers.
+    The next query goes out when the previous code has answered, or after ``spacing`` s when it
+    stays silent. Silent codes are missing from the result. Pushes of the same codes count as
+    answers.
     """
     ordered = list(dict.fromkeys(codes))
     wanted = set(ordered)
@@ -107,8 +113,8 @@ async def read_codes(
     remove = client.add_listener(collect)
     try:
         for code in ordered:
-            await client.send(f"{code}QSTN")
-            await asyncio.sleep(spacing)
+            with contextlib.suppress(NoReplyError):
+                await client.query(code, spacing)
         await asyncio.sleep(settle)
     finally:
         remove()

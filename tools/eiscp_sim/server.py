@@ -86,6 +86,7 @@ class SimServer:
         power_on_quiet: float = 0.0,
         late_volume: float = 0.0,
         late_sets: bool = False,
+        busy: float = 0.0,
     ) -> None:
         """Remember the address; call ``start`` to listen (port 0 picks a free port).
 
@@ -99,6 +100,9 @@ class SimServer:
         the quiet time ends, so the sender gets no answer in time (as right after a power-on).
         A power-off sent then answers late too (live, 2026-12-01: ``PWR00`` 12 s after a
         power-on from the remote got its push 2.8 s later).
+        ``busy`` answers each query that many seconds late and ignores the queries that come in
+        meanwhile (live TX-RZ30, 2026-12-04: answers took 0.1 to 0.34 s, and queries sent 10 ms
+        apart got 7 answers out of 38).
         """
         self.receiver = receiver
         self.host = host
@@ -109,6 +113,8 @@ class SimServer:
         self.power_on_quiet = power_on_quiet
         self.late_volume = late_volume
         self.late_sets = late_sets
+        self.busy = busy
+        self._busy_until = 0.0
         self._server: asyncio.Server | None = None
         self._transport: asyncio.DatagramTransport | None = None
         self._connections: dict[asyncio.StreamWriter, str] = {}
@@ -173,6 +179,16 @@ class SimServer:
         loop = asyncio.get_running_loop()
         if param == "QSTN" and loop.time() < self._quiet_until:
             return  # right after a power-on the receiver answers no query (pushes still come)
+        if param == "QSTN" and self.busy > 0:
+            if loop.time() < self._busy_until:
+                return  # still answering the previous query: this one is lost
+            self._busy_until = loop.time() + self.busy
+            task = loop.create_task(
+                self._later(self.receiver.handle(code, param), self.busy, writer)
+            )
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+            return
         was_on = self.receiver.powered
         late = code != "PWR" or param == "00"
         if self.late_sets and param != "QSTN" and late and loop.time() < self._quiet_until:
@@ -223,9 +239,11 @@ class SimServer:
             self.receiver.values["MVL"] = jumped
             self._send(Result(broadcast=["MVL" + jumped]))
 
-    async def _later(self, result: Result, delay: float) -> None:
+    async def _later(
+        self, result: Result, delay: float, to: asyncio.StreamWriter | None = None
+    ) -> None:
         await asyncio.sleep(delay)
-        self._send(result)
+        self._send(result, to)
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         peer = str(writer.get_extra_info("peername")[0])

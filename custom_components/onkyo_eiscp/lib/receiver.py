@@ -84,7 +84,8 @@ class Timing:
     waits this long for the value to appear."""
     query_timeout: float = 2.0
     read_back_delay: float = 0.3
-    probe_spacing: float = 0.01
+    probe_spacing: float = 0.5
+    """The longest wait for one answer before the next query of a read goes out."""
     probe_settle: float = 2.0
 
 
@@ -560,37 +561,34 @@ class Receiver:
         await self._read(self._reread_codes())
 
     async def _read(self, codes: Iterable[str]) -> list[str]:
-        """Query ``codes`` side by side at probe spacing; returns the ones that stayed silent."""
+        """Query ``codes`` one after the other; returns the ones that stayed silent."""
         client = self._client
         if client is None:
             return []
-
-        async def one(code: str, delay: float) -> str | None:
-            await asyncio.sleep(delay)
-            try:
-                await client.query(code, self.timing.query_timeout)
-            except NoReplyError:
-                return code
-            except ConnectionClosedError:
-                return None
-            return None
-
-        results = await asyncio.gather(
-            *(one(code, index * self.timing.probe_spacing) for index, code in enumerate(codes))
-        )
-        return [code for code in results if code is not None]
+        codes = list(codes)
+        try:
+            answers = await read_codes(
+                client, codes, spacing=self.timing.probe_spacing, settle=self.timing.query_timeout
+            )
+        except ConnectionClosedError:
+            return []
+        if not client.connected:
+            return []  # the connection ended while waiting: the silence says nothing
+        return [code for code in codes if code not in answers]
 
     async def _refresh_after_power_on(self) -> None:
         """After ``PWR01`` the receiver answers late: read the settings again, then everything."""
         timing = self.timing
+        loop = asyncio.get_running_loop()
+        start = loop.time()
         await asyncio.sleep(timing.power_on_delay)
         silent = await self._read(self._reread_codes())
-        elapsed = timing.power_on_delay
         for at in timing.power_on_retries:
             if not silent:
                 break
-            await asyncio.sleep(max(at - elapsed, 0.0))
-            elapsed = max(at, elapsed)
+            await asyncio.sleep(
+                max(start + at - loop.time(), 0.0)
+            )  # a read of silent codes is slow
             silent = await self._read(silent)
         await self._read_everything()
         if self._reread_wanted:  # the input or mode changed while this ran
